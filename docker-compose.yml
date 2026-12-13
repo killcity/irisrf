@@ -1,0 +1,24 @@
+# Example: IrisRF next to an ASL3 node on the same machine.
+#   cp config.example.toml config/config.toml   (and edit it)
+#   mkdir -p secrets && printf '%s' 'your-ami-secret' > secrets/ami_secret && chmod 600 secrets/*
+#   docker compose up -d
+services:
+  irisrf:
+    image: ghcr.io/OWNER/irisrf:latest      # or: build: { context: ., dockerfile: docker/Dockerfile }
+    container_name: irisrf
+    restart: unless-stopped
+    network_mode: host                      # the Asterisk manager interface listens on 127.0.0.1:5038
+    user: "1000:1000"                       # must be able to read the node's recordings and write play/
+    environment:
+      - IRISRF_CONFIG=/config/config.toml
+      - TZ=America/New_York                 # your time zone (charts and the web page use local time)
+      # - XAI_API_KEY=...                   # better: key_file in config.toml pointing at /run/secrets/...
+    volumes:
+      - ./config:/config:ro                 # config.toml and your wake model (e.g. /config/hey_iris.onnx)
+      - ./secrets:/run/secrets:ro           # ami_secret, web_password, xai_key / openai_key ...
+      - ./data:/data                        # logs, activity, settings, answer history, feature models
+      - /irisrf/rx:/irisrf/rx               # rpt.conf archivedir (the node's recordings)
+      - /irisrf/play:/irisrf/play           # clips IrisRF writes and the node plays (same path on both sides)
+    cpu_shares: 512                         # Asterisk keeps priority over IrisRF on a small Pi
+    logging:
+      options: { max-size: "2m", max-file: "2" }

@@ -1,0 +1,105 @@
+# IrisRF configuration. Copy to config.toml and edit. Never put keys or passwords in this file:
+# every secret is read from an environment variable (*_env) or a file (*_file) named here.
+
+data_dir = "/data"          # logs, activity, settings, answer history (inside the container)
+
+[station]
+callsign = "N0CALL"         # your callsign: said (or sent in CW) after every answer
+location = ""               # e.g. "Anytown, ST": the default place for weather and local questions ("" = none)
+units = "fahrenheit"        # or "celsius"
+id_style = "voice"          # "voice" (the callsign in the assistant's voice) or "cw"
+id_text = ""                # what the voice ID says; "" = the callsign spelled out
+cw_wpm = 22
+cw_tone_hz = 750
+
+[node]
+number = "1999"                       # your AllStar node number
+archive_dir = "/irisrf/rx/1999"       # rpt.conf archivedir + "/<node>", as IrisRF sees it
+play_dir = "/irisrf/play"             # where IrisRF writes clips, as IrisRF sees it
+node_play_dir = "/irisrf/play"        # the same directory as Asterisk sees it
+telemwait_s = 0.4                     # rpt.conf [wait-times] telemwait (ms / 1000)
+merge_gap_s = 0.8                     # receptions closer than this are one transmission
+keep_recordings_s = 900               # recordings are deleted after 15 minutes
+
+[ami]                                 # Asterisk manager user (manager.conf), 127.0.0.1 only
+host = "127.0.0.1"
+port = 5038
+user = "irisrf"
+secret_env = "IRISRF_AMI_SECRET"
+secret_file = "/run/secrets/ami_secret"
+
+[web]
+enabled = true
+bind = "0.0.0.0"                      # LAN only: never forward this port to the internet
+port = 8090
+user = "admin"
+password_env = "IRISRF_WEB_PASSWORD"
+password_file = "/run/secrets/web_password"
+
+[wake]
+model = "/models/hey_iris.onnx"       # your openWakeWord model (docs/WAKEWORD.md); "" = transcript-only wake
+threshold = 0.5                       # low is OK: nothing transmits unless the transcript has the name too
+phrase = "Hey Iris"
+window_s = 12
+ncpu = 2
+
+[assistant]
+name = "Iris"
+aliases = ["iris", "irus", "irys", "iras", "irish"]   # spellings speech-to-text uses for the name
+instructions_file = ""                 # replace the built-in instructions (irisrf/prompt.py)
+extra_instructions = ""
+web_search = true                      # used where the backend has it (xAI realtime, Anthropic)
+
+[limits]
+max_reply_s = 45
+rate_max = 15                          # answers per rate_window_s
+rate_window_s = 600
+rate_gap_s = 15
+context_s = 300                        # follow-up questions within 5 minutes share context
+follow_s = 0                           # conversation mode (no wake word for N s after an answer); 0 = off
+tx_gain = 1.6
+slow_s = 2.5                           # "Checking on that." after this long
+hold_max_s = 20
+
+[ack]
+enabled = true
+sound = "chirp"                        # chirp, morse_r, quindar, scifi, robot, sweep, cyberpunk, bell, bell_rise,
+                                       # bell_trio, bell_soft, bell_alert
+
+[tracker]                              # callsign statistics + the transcript rescue (STT of every transmission)
+enabled = true
+stt = "backend"                        # "backend", "xai", "openai", "faster_whisper" or "none"
+workers = 3
+
+# ---------------------------------------------------------------------------------------------------------------
+# Backend: pick ONE type. Examples for each are in docs/BACKENDS.md.
+
+[backend]
+type = "xai_realtime"                  # xai_realtime | openai_realtime | pipeline | gemini_live (not yet)
+voice = "ara"
+
+[backend.xai]
+key_env = "XAI_API_KEY"
+key_file = "/run/secrets/xai_key"
+model = "grok-voice-latest"
+warm = false                           # keep a connection open between questions (may bill idle minutes)
+
+[backend.openai]
+key_env = "OPENAI_API_KEY"
+model = "gpt-realtime"
+
+# The pipeline backend (type = "pipeline"): speech-to-text -> language model -> text-to-speech.
+[backend.stt]
+provider = "faster_whisper"            # faster_whisper | openai | xai
+model = "base.en"
+
+[backend.llm]
+provider = "openai_compat"             # openai_compat | anthropic
+base_url = "http://localhost:11434/v1" # Ollama; or OpenAI, OpenRouter, LM Studio, llama.cpp, vLLM
+model = "llama3.1:8b"
+key_env = "LLM_API_KEY"                # not needed for a local server
+
+[backend.tts]
+provider = "piper"                     # piper | openai | xai
+command = "piper"
+voices = { amy = "/models/piper/en_US-amy-medium.onnx" }

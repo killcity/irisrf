@@ -1,0 +1,139 @@
+"""The web page (embedded so the package needs no static files except the icons). Status, on/off, recent questions
+with playback, frequency activity, statistics, sounds, live settings and the log."""
+
+PAGE = r"""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>IrisRF</title><link rel="icon" href="/assets/favicon.ico"><link rel="apple-touch-icon" href="/assets/icon-180.png">
+<style>
+:root{--bg:#f2f4f3;--panel:#fff;--fg:#162019;--muted:#5d6b64;--line:#d7dfdb;--accent:#1f7a5a;--ink:#fff;--warn:#a5520a;--bad:#b3261e;--onair:#c62828}
+@media (prefers-color-scheme:dark){:root{--bg:#0e1411;--panel:#16201b;--fg:#e2ebe6;--muted:#93a39b;--line:#28352f;--accent:#43c592;--ink:#04160e;--warn:#e0a050;--bad:#ff8a80;--onair:#ff6b6b;color-scheme:dark}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,-apple-system,sans-serif;padding:16px max(16px,env(safe-area-inset-left)) 40px max(16px,env(safe-area-inset-right))}
+main{max-width:920px;margin:0 auto;display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+h1{font-size:1.35rem;margin:0;line-height:0}.logo{height:40px;width:auto;display:block;color:var(--fg)}h2{font-size:1rem;margin:0 0 8px}
+.top{display:flex;align-items:center;gap:14px;flex-wrap:wrap}.top .sub{color:var(--muted);font-size:.9rem}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;min-width:0}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}.grid>*{min-width:0}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;font-weight:600;font-size:.85rem;border:1px solid var(--line)}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--muted)}.on .dot{background:var(--accent)}.off .dot{background:var(--bad)}.air .dot{background:var(--onair)}
+.switch{margin-left:auto;font:600 1rem system-ui;padding:12px 18px;border-radius:10px;border:0;cursor:pointer;background:var(--accent);color:var(--ink)}
+.switch.off{background:var(--bad);color:#fff}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.stat{text-align:center}.stat b{display:block;font-size:1.4rem;font-variant-numeric:tabular-nums}.stat span{color:var(--muted);font-size:.8rem}
+.qa{display:grid;gap:8px;max-height:560px;overflow:auto}.q{border-top:1px solid var(--line);padding-top:8px}.q:first-child{border-top:0;padding-top:0}
+.q .meta{color:var(--muted);font-size:.8rem;display:flex;gap:8px;flex-wrap:wrap;align-items:center}.q .heard{font-weight:600}.q .ans{margin-top:2px}
+.tag{font-size:.75rem;font-weight:700;padding:1px 7px;border-radius:6px;border:1px solid currentColor}.tag.tx{color:var(--accent)}.tag.no{color:var(--warn)}
+audio{height:30px;max-width:100%}
+label{display:grid;gap:4px;font-size:.88rem;color:var(--muted)}label span.v{color:var(--fg);font-variant-numeric:tabular-nums}
+select,input[type=range]{width:100%}select{padding:6px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--fg);font:inherit}
+.settings{display:grid;gap:12px}.row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.log{font:12px/1.4 ui-monospace,monospace;max-height:260px;overflow:auto;white-space:pre-wrap;color:var(--muted)}
+.saved{color:var(--accent);font-size:.85rem;min-height:1.2em}
+.sub2{color:var(--muted);font-size:.8rem;margin:-4px 0 8px}.chart svg{width:100%;height:150px;display:block}
+.k{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 3px 0 8px;vertical-align:-1px}.k.a{background:var(--accent)}.k.o{background:var(--warn)}.k.w{background:var(--muted)}.k.wk{background:#6c8cd5}.k.g{background:var(--accent)}
+.hbars{display:grid;gap:6px}.hb{display:grid;grid-template-columns:110px 1fr 34px;gap:8px;align-items:center;font-size:.85rem}.hb .bar{height:12px;border-radius:4px;background:var(--accent)}.hb .n{text-align:right;font-variant-numeric:tabular-nums;color:var(--muted)}
+.calls{width:100%;border-collapse:collapse;font-size:.88rem;font-variant-numeric:tabular-nums}.calls th{text-align:left;color:var(--muted);font-weight:600;padding:4px 6px;border-bottom:1px solid var(--line)}.calls td{padding:5px 6px;border-bottom:1px solid var(--line)}.calls td:first-child{font-weight:700;font-family:ui-monospace,monospace}
+.sounds{display:grid;gap:8px}.snd{display:grid;grid-template-columns:44px 1fr auto;gap:10px;align-items:center;padding:6px;border-radius:10px;border:1px solid var(--line)}
+.snd.sel{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}.snd b{display:block}.snd small{color:var(--muted)}
+.snd .play{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--bg);color:var(--fg);font-size:1rem;cursor:pointer}
+.snd .use{min-height:40px;padding:0 14px;border-radius:8px;border:1px solid var(--accent);background:transparent;color:var(--accent);font-weight:600;cursor:pointer}
+.snd.sel .use{background:var(--accent);color:var(--ink)}
+#toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--accent);color:var(--ink);padding:10px 16px;border-radius:10px;font-weight:600;opacity:0;transition:opacity .3s;z-index:20}#toast.bad{background:var(--bad);color:#fff}
+.falses{display:grid;gap:6px;font-size:.85rem}.falses div{border-left:3px solid var(--warn);padding-left:8px}
+.switch{min-height:48px}select{min-height:40px}input[type=range]{min-height:32px}
+@media (max-width:520px){.stats{grid-template-columns:repeat(2,1fr)}.row2{grid-template-columns:1fr}.top h1{font-size:1.2rem}.switch{flex:1 1 100%;margin-left:0}.hb{grid-template-columns:90px 1fr 30px}}
+header.sticky{position:sticky;top:0;z-index:5;background:var(--bg);padding:6px 0 0;display:grid;gap:10px}
+.tabs{display:flex;gap:4px;overflow-x:auto;border-bottom:1px solid var(--line);scrollbar-width:none}.tabs::-webkit-scrollbar{display:none}
+.tabs button{flex:0 0 auto;min-height:44px;padding:0 14px;border:0;border-bottom:3px solid transparent;background:none;color:var(--muted);font:600 .95rem system-ui;cursor:pointer}
+.tabs button.on{color:var(--fg);border-bottom-color:var(--accent)}
+section{display:grid;gap:14px}section[hidden]{display:none}
+</style></head><body><main>
+<header class="sticky"><div class="top"><h1><svg xmlns="http://www.w3.org/2000/svg" class="logo" role="img" aria-label="IrisRF" viewBox="0 0 587 200"><defs><linearGradient id="irisg" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#7b61ff"/><stop offset="1" stop-color="#ff4d6d"/></linearGradient><linearGradient id="rfg" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#3fa9ff"/><stop offset=".5" stop-color="#7b61ff"/><stop offset="1" stop-color="#ff4d6d"/></linearGradient></defs><g transform="translate(0,0) scale(1.0)"><rect x="0" y="0" width="200" height="200" rx="46" fill="url(#irisg)"/><rect x="87" y="90" width="26" height="72" rx="13" fill="#fff"/><circle cx="100" cy="62" r="14" fill="#fff"/><path d="M122.29,82.07 A30,30 0 0 0 122.29,41.93" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round" opacity="0.95"/><path d="M77.71,41.93 A30,30 0 0 0 77.71,82.07" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round" opacity="0.95"/><path d="M135.67,94.12 A48,48 0 0 0 135.67,29.88" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round" opacity="0.6"/><path d="M64.33,29.88 A48,48 0 0 0 64.33,94.12" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round" opacity="0.6"/></g><path d="M265.78125 60.6953125V148.0H247.91015625V60.6953125ZM279.19140625 148.0V82.4921875H296.18359375V93.91796875H296.88671875Q298.703125 87.82421875 302.951171875 84.71875Q307.19921875 81.61328125 312.70703125 81.61328125Q314.0546875 81.61328125 315.63671875 81.759765625Q317.21875 81.90625 318.390625 82.19921875V97.90234375Q317.21875 97.4921875 314.9921875 97.2578125Q312.765625 97.0234375 310.7734375 97.0234375Q306.7890625 97.0234375 303.56640625 98.751953125Q300.34375 100.48046875 298.556640625 103.556640625Q296.76953125 106.6328125 296.76953125 110.734375V148.0ZM326.05859375 148.0V82.4921875H343.63671875V148.0ZM334.84765625 73.9375Q330.86328125 73.9375 328.05078125 71.30078125Q325.23828125 68.6640625 325.23828125 64.9140625Q325.23828125 61.1640625 328.05078125 58.52734375Q330.86328125 55.890625 334.84765625 55.890625Q338.83203125 55.890625 341.673828125 58.498046875Q344.515625 61.10546875 344.515625 64.9140625Q344.515625 68.6640625 341.673828125 71.30078125Q338.83203125 73.9375 334.84765625 73.9375ZM382.59375 149.2890625Q374.68359375 149.2890625 368.58984375 147.033203125Q362.49609375 144.77734375 358.62890625 140.470703125Q354.76171875 136.1640625 353.6484375 130.0703125L369.99609375 127.2578125Q371.28515625 131.828125 374.5078125 134.11328125Q377.73046875 136.3984375 383.12109375 136.3984375Q388.16015625 136.3984375 391.060546875 134.494140625Q393.9609375 132.58984375 393.9609375 129.66015625Q393.9609375 127.08203125 391.880859375 125.44140625Q389.80078125 123.80078125 385.5234375 122.921875L374.21484375 120.578125Q364.72265625 118.64453125 360.03515625 113.986328125Q355.34765625 109.328125 355.34765625 102.00390625Q355.34765625 95.67578125 358.8046875 91.134765625Q362.26171875 86.59375 368.4140625 84.1328125Q374.56640625 81.671875 382.88671875 81.671875Q390.62109375 81.671875 396.3046875 83.810546875Q401.98828125 85.94921875 405.50390625 89.875Q409.01953125 93.80078125 410.19140625 99.1328125L394.60546875 101.88671875Q393.609375 98.546875 390.767578125 96.408203125Q387.92578125 94.26953125 383.12109375 94.26953125Q378.78515625 94.26953125 375.85546875 96.0859375Q372.92578125 97.90234375 372.92578125 100.94921875Q372.92578125 103.41015625 374.830078125 105.109375Q376.734375 106.80859375 381.36328125 107.74609375L393.140625 110.08984375Q402.6328125 112.0234375 407.26171875 116.388671875Q411.890625 120.75390625 411.890625 127.78515625Q411.890625 134.23046875 408.140625 139.064453125Q404.390625 143.8984375 397.798828125 146.59375Q391.20703125 149.2890625 382.59375 149.2890625Z" fill="currentColor"/><path d="M431.828125 148.0V60.6953125H460.3046875Q469.5625 60.6953125 475.83203125 64.064453125Q482.1015625 67.43359375 485.294921875 73.3515625Q488.48828125 79.26953125 488.48828125 87.00390625Q488.48828125 94.62109375 485.294921875 100.48046875Q482.1015625 106.33984375 475.861328125 109.62109375Q469.62109375 112.90234375 460.36328125 112.90234375H436.45703125V105.40234375H460.01171875Q466.80859375 105.40234375 471.26171875 103.1171875Q475.71484375 100.83203125 477.970703125 96.701171875Q480.2265625 92.5703125 480.2265625 87.00390625Q480.2265625 81.26171875 477.970703125 77.04296875Q475.71484375 72.82421875 471.232421875 70.48046875Q466.75 68.13671875 459.953125 68.13671875H440.1484375V148.0ZM482.51171875 148.0 461.30078125 108.56640625H470.67578125L492.12109375 148.0ZM507.94140625 148.0V60.6953125H558.7421875V68.13671875H516.26171875V101.30078125H554.69921875V108.7421875H516.26171875V148.0Z" fill="url(#rfg)"/></svg></h1><span id="status" class="pill"><span class="dot"></span><span id="statustext">…</span></span>
+<span class="sub" id="lastrx"></span><button id="toggle" class="switch">…</button></div>
+<nav class="tabs" role="tablist"><button data-t="live">Live</button><button data-t="repeater">Repeater</button><button data-t="stats">Stats</button><button data-t="sounds">Sounds</button><button data-t="settings">Settings</button><button data-t="log">Log</button></nav></header>
+<section data-tab="live"><div class="card"><div class="stats">
+<div class="stat"><b id="s_q">0</b><span>questions today</span></div><div class="stat"><b id="s_a">0</b><span>answered</span></div>
+<div class="stat"><b id="s_f">0</b><span>false triggers</span></div><div class="stat"><b id="s_r">0</b><span>refused</span></div></div></div>
+<div class="card"><h2>Recent questions</h2><div class="qa" id="qa"><div class="sub">Nothing yet today.</div></div></div></section>
+<section data-tab="repeater" hidden><div class="grid"><div class="card"><h2>Repeater today</h2><div class="stats"><div class="stat"><b id="r_tx">0</b><span>transmissions</span></div>
+<div class="stat"><b id="r_min">0</b><span>minutes of talk</span></div><div class="stat" style="grid-column:span 2"><b id="r_busy" style="font-size:1.1rem">–</b><span>busiest hour</span></div></div></div>
+<div class="card"><h2>Frequency activity, last 24 h</h2><div class="sub2">Transmissions per hour (bars) and minutes keyed (line)</div><div class="chart" id="c_hours"></div></div>
+<div style="grid-column:1/-1"><div class="card"><h2>Callsigns heard today</h2><div class="sub2">Private: only on this page, never on the air. From each station's ID; approximate. <span id="c_note"></span></div>
+<table class="calls"><thead><tr><th>Call</th><th>Transmissions</th><th>Minutes</th><th>Last</th></tr></thead><tbody id="calls"></tbody></table></div></div></div></section>
+<section data-tab="stats" hidden><div class="grid"><div class="card"><h2>Questions, last 24 h</h2><div class="sub2"><span class="k a"></span>answered <span class="k o"></span>not sent</div><div class="chart" id="c_q"></div></div>
+<div class="card"><h2>Response time</h2><div class="sub2">Seconds from unkey to answer, last 20: <span class="k w"></span>waiting <span class="k wk"></span>wake check <span class="k g"></span>AI</div><div class="chart" id="c_lat"></div></div>
+<div class="card"><h2>Wake scores, 7 days</h2><div class="sub2">How much each transmission sounded like “<span class="wp"></span>”. <span class="k a"></span>real questions. Dashed: sensitivity setting</div><div class="chart" id="c_scores"></div></div>
+<div class="card"><h2>Topics, 7 days</h2><div id="c_topics" class="hbars"></div></div>
+<div class="card"><h2>Outcomes, 7 days</h2><div id="c_out" class="hbars"></div></div>
+<div class="card"><h2>False triggers</h2><div class="sub2">What set off the wake word without anyone calling <span class="nm"></span>: helps improve it</div><div id="falses" class="falses"></div></div></div></section>
+<section data-tab="sounds" hidden><div class="card"><h2>Chirp sound</h2><div class="sub2">Played when <span class="nm"></span> hears its name in a question. Tap ▶ to hear one, then Use.</div><div id="sounds" class="sounds"></div></div></section>
+<section data-tab="settings" hidden><div class="card"><h2>Settings</h2><div class="settings">
+<div class="row2"><label>Voice<select id="voice"></select></label><label>Station ID<select id="id_style"><option value="voice">Voice (<span class="cs"></span> in the voice)</option><option value="cw">Morse (CW)</option></select></label></div>
+<label>Loudness <span class="v" id="v_tx_gain"></span><input type="range" id="tx_gain" min="1" max="2.5" step="0.1"></label>
+<label>Wake-word sensitivity <span class="v" id="v_threshold"></span><input type="range" id="threshold" min="0.05" max="0.95" step="0.05"></label>
+<label>Remembers the last <span class="v" id="v_context_s"></span><input type="range" id="context_s" min="0" max="900" step="60"></label>
+<label>Chirp when <span class="nm"></span> hears a question<select id="ack"><option value="true">On (two quick beeps, then the answer)</option><option value="false">Off</option></select></label>
+<div class="row2"><label>Conversation mode<select id="follow_s"><option value="0">Off (wake word every time)</option><option value="30">On (30 s to reply)</option></select></label>
+<label>Answers per 10 minutes <span class="v" id="v_rate_max"></span><input type="range" id="rate_max" min="1" max="20" step="1"></label></div>
+<label>Longest answer <span class="v" id="v_max_reply_s"></span><input type="range" id="max_reply_s" min="10" max="60" step="5"></label>
+<div class="saved" id="saved"></div></div></div></section>
+<section data-tab="log" hidden><div class="card"><h2>Log</h2><div class="log" id="log"></div></div></section>
+</main>
+<script>
+const $=id=>document.getElementById(id);let S=null,editing=0,lastQa="";
+const fmt={tx_gain:v=>"×"+(+v).toFixed(1),threshold:v=>(+v).toFixed(2)+(v<=0.25?" (sensitive; the transcript double-checks)":v>=0.7?" (strict)":""),
+ context_s:v=>v==0?"nothing (each question stands alone)":(v/60)+" min",rate_max:v=>v,max_reply_s:v=>v+" s"};
+function esc(s){return (s||"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
+function render(){if(!S)return;const on=S.settings.enabled;
+ for(const [c,v] of [["nm",S.name],["wp",S.wake_phrase],["cs",S.callsign]])document.querySelectorAll("."+c).forEach(e=>{if(e.textContent!==v)e.textContent=v});
+ $("status").className="pill "+(S.on_air?"air":on?"on":"off");$("statustext").textContent=S.on_air?"Transmitting":on?"Listening for “"+S.wake_phrase+"”":"Off: not answering";
+ $("toggle").textContent=on?"Turn off":"Turn on";$("toggle").className="switch"+(on?"":" off");
+ $("lastrx").textContent=S.last_rx?("Last heard "+S.last_rx):"";
+ for(const k of ["q","a","f","r"])$("s_"+k).textContent=S.stats[k]||0;
+ const vs=$("voice");if(vs.options.length!==S.voices.length){vs.innerHTML=S.voices.map(v=>`<option value="${v.id}">${esc(v.name)} (${v.gender})</option>`).join("")}
+ if(Date.now()-editing>4000){for(const k of ["voice","id_style","follow_s","ack"])$(k).value=String(S.settings[k]);
+  for(const k of ["tx_gain","threshold","context_s","rate_max","max_reply_s"]){$(k).value=S.settings[k];$("v_"+k).textContent=fmt[k](S.settings[k])}}
+ const key=JSON.stringify(S.qa.map(q=>q.id+q.result));if(key!==lastQa){lastQa=key;
+  $("qa").innerHTML=S.qa.length?S.qa.map(q=>`<div class="q"><div class="meta"><span>${esc(q.time)}</span>
+  <span class="tag ${q.transmitted?"tx":"no"}">${q.transmitted?"ON AIR":"NOT SENT"}</span><span>${esc(q.result)}</span>${q.secs?`<span>${q.secs.toFixed(1)} s</span>`:""}</div>
+  <div class="heard">${esc(q.heard)||"<i>(nothing understood)</i>"}</div><div class="ans">${esc(q.answer)}</div>
+  ${q.audio?`<audio controls preload="none" src="/audio/${q.audio}"></audio>`:""}</div>`).join(""):'<div class="sub">Nothing yet today.</div>'}
+ $("log").textContent=S.events.join("\n");}
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+function svgBars(el,labels,series,opt={}){const W=600,H=150,P=22,n=labels.length,bw=(W-P*2)/n;
+ const tot=labels.map((_,i)=>series.reduce((s,se)=>s+(se.v[i]||0),0)),max=Math.max(1,...tot,...(opt.line?opt.line.v:[0]));
+ let g=`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><line x1="${P}" y1="${H-P}" x2="${W-P}" y2="${H-P}" stroke="${css('--line')}"/>`;
+ labels.forEach((l,i)=>{let y=H-P;series.forEach(se=>{const h=(se.v[i]||0)/max*(H-P*2);if(h>0){g+=`<rect x="${P+i*bw+1}" y="${y-h}" width="${bw-2}" height="${h}" rx="2" fill="${se.c}"><title>${l}: ${se.v[i]}</title></rect>`;y-=h}});
+  if(n<=24&&(i%(n>12?3:1)==0))g+=`<text x="${P+i*bw+bw/2}" y="${H-6}" font-size="11" text-anchor="middle" fill="${css('--muted')}">${l}</text>`});
+ if(opt.line){const pts=opt.line.v.map((v,i)=>`${P+i*bw+bw/2},${H-P-v/max*(H-P*2)}`).join(" ");g+=`<polyline points="${pts}" fill="none" stroke="${opt.line.c}" stroke-width="2"/>`}
+ if(opt.mark!=null){const x=P+opt.mark*bw;g+=`<line x1="${x}" y1="${P/2}" x2="${x}" y2="${H-P}" stroke="${css('--fg')}" stroke-dasharray="4 4"/>`}
+ g+=`<text x="${P}" y="12" font-size="11" fill="${css('--muted')}">max ${Math.round(max*10)/10}</text></svg>`;el.innerHTML=g}
+function hbars(el,obj){const e=Object.entries(obj).sort((a,b)=>b[1]-a[1]),m=Math.max(1,...e.map(x=>x[1]));
+ el.innerHTML=e.length?e.map(([k,v])=>`<div class="hb"><span>${esc(k)}</span><div class="bar" style="width:${v/m*100}%"></div><span class="n">${v}</span></div>`).join(""):'<div class="sub">No data yet.</div>'}
+function charts(){$("r_tx").textContent=S.repeater.tx;$("r_min").textContent=S.repeater.talk_min;$("r_busy").textContent=S.repeater.busiest;
+ const cs=S.callsigns;$("c_note").textContent=cs.checked?`(${cs.with_id} of ${cs.checked} transmissions had an ID)`:"(collecting: starts with the next transmissions)";
+ $("calls").innerHTML=cs.calls.length?cs.calls.map(c=>`<tr><td>${esc(c.call)}</td><td>${c.tx}</td><td>${c.min}</td><td>${esc(c.last)}</td></tr>`).join(""):'<tr><td colspan="4" class="sub">None yet.</td></tr>';const hs=S.hours.map(h=>h.h);
+ svgBars($("c_hours"),hs,[{v:S.hours.map(h=>h.tx),c:css('--muted')}],{line:{v:S.hours.map(h=>h.min),c:css('--accent')}});
+ svgBars($("c_q"),hs,[{v:S.hours.map(h=>h.answered),c:css('--accent')},{v:S.hours.map(h=>h.other),c:css('--warn')}]);
+ svgBars($("c_lat"),S.latency.map((_,i)=>i+1),[{v:S.latency.map(l=>l.wait),c:css('--muted')},{v:S.latency.map(l=>l.wake),c:'#6c8cd5'},{v:S.latency.map(l=>l.ai),c:css('--accent')}]);
+ const lab=S.scores.map(s=>s.lo<0.01?"0":String(s.lo));let mi=S.scores.findIndex(s=>s.lo>S.threshold);if(mi<0)mi=S.scores.length;
+ svgBars($("c_scores"),lab,[{v:S.scores.map(s=>s.n-s.said),c:css('--muted')},{v:S.scores.map(s=>s.said),c:css('--accent')}],{mark:Math.max(0,mi-1)+1});
+ hbars($("c_topics"),S.topics);hbars($("c_out"),S.outcomes);
+ $("falses").innerHTML=S.false.length?S.false.map(f=>`<div>${esc(f.time)} · score ${(+f.score).toFixed(2)}<br>${esc(f.heard)||"<i>(no words)</i>"}</div>`).join(""):'<div class="sub">None. Good.</div>'}
+const sndAudio=new Audio();let sndKey="";
+function sounds(){const k=S.sounds.map(s=>s.id).join()+S.settings.ack_sound;if(k===sndKey)return;sndKey=k;
+ $("sounds").innerHTML=S.sounds.map(s=>`<div class="snd ${s.id===S.settings.ack_sound?"sel":""}"><button class="play" data-p="${s.id}" aria-label="Play ${esc(s.name)}">▶</button>
+ <div><b>${esc(s.name)}</b><small>${esc(s.desc)}</small></div><button class="use" data-u="${s.id}">${s.id===S.settings.ack_sound?"In use":"Use"}</button></div>`).join("");
+ $("sounds").querySelectorAll("[data-p]").forEach(b=>b.onclick=()=>{sndAudio.src="/audio/ack_"+b.dataset.p+".wav";sndAudio.play()});
+ $("sounds").querySelectorAll("[data-u]").forEach(b=>b.onclick=()=>{sndKey="";save({ack_sound:b.dataset.u,ack:true})})}
+async function poll(){try{const r=await fetch("/api/state");S=await r.json();render();charts();sounds()}catch(e){$("statustext").textContent="No connection"}}
+function toast(m,bad){let el=$("toast");if(!el){el=document.createElement("div");el.id="toast";document.body.appendChild(el)}
+ el.textContent=m;el.className=bad?"bad":"";el.style.opacity=1;clearTimeout(el._t);el._t=setTimeout(()=>el.style.opacity=0,2500)}
+async function save(d){$("saved").textContent="Saving…";try{const r=await fetch("/api/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(d)});
+ const j=await r.json();if(j.error)throw new Error(j.error);S.settings=j.settings||S.settings;$("saved").textContent="Saved: takes effect on the next question";toast("Saved");render();sndKey=""}catch(e){$("saved").textContent="Couldn't save: "+e.message;toast("Couldn't save: "+e.message,true)}}
+$("toggle").onclick=()=>save({enabled:!S.settings.enabled});
+for(const k of ["voice","id_style","follow_s","ack"])$(k).onchange=e=>{editing=Date.now();const v=e.target.value;save({[k]:k==="follow_s"?+v:k==="ack"?v==="true":v})};
+for(const k of ["tx_gain","threshold","context_s","rate_max","max_reply_s"]){$(k).oninput=e=>{editing=Date.now();$("v_"+k).textContent=fmt[k](e.target.value)};
+ $(k).onchange=e=>{editing=Date.now();save({[k]:+e.target.value})}}
+function tab(){const h=(location.hash||"#live").slice(1);const ok=[...document.querySelectorAll("section[data-tab]")].some(s=>s.dataset.tab===h)?h:"live";
+ document.querySelectorAll("section[data-tab]").forEach(s=>s.hidden=s.dataset.tab!==ok);document.querySelectorAll(".tabs button").forEach(b=>b.classList.toggle("on",b.dataset.t===ok))}
+document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{location.hash=b.dataset.t});window.addEventListener("hashchange",tab);tab();
+poll();setInterval(poll,2000);
+</script></body></html>"""

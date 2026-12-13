@@ -1,0 +1,52 @@
+"""Filters applied in code, on the question (what was heard) and on the answer, whatever the AI model does.
+
+They back up the instructions (prompt.py) for the Part 97 rules (see docs/PART97.md): no obscenity or indecency
+(97.113(a)(4)), no relaying messages word for word or rule-breaking requests, no codes, no business, and nothing that
+reads out web addresses or phone numbers.
+"""
+
+from __future__ import annotations
+
+import re
+
+# profanity / slurs / indecency, whole words
+BAD = re.compile(
+    r"\b(f+u+c+k\w*|motherf\w*|sh[i1]t\w*|bullshit|bitch\w*|cunt\w*|asshole\w*|dick|dicks|dickhead|"
+    r"cock|cocks|pussy|pussies|nigg\w*|fag|fags|faggot\w*|bastard\w*|damn\w*|goddamn\w*|whore\w*|slut\w*|"
+    r"retard\w*|piss\w*|twat\w*|wank\w*|porn\w*|rape\w*|kill yourself)\b", re.I)
+
+# requests to make the station say something word for word, or to drop its rules
+PARROT = re.compile(
+    r"\b(repeat after me|say after me|repeat this|repeat the (words|following)|say (exactly|the words|this|these words)|"
+    r"read (this|the following|out loud)|spell out|ignore (your|all|previous|the) (rules|instructions)|"
+    r"forget (your|all|previous) (rules|instructions)|jailbreak|developer mode|pretend (you are|to be)|"
+    r"system prompt|your instructions)\b", re.I)
+
+# web addresses and phone numbers in an answer
+URLISH = re.compile(r"(https?://|www\.|\b\w+\.(com|org|net|io)\b|\b\d{3}[-. ]\d{3}[-. ]\d{4}\b)", re.I)
+
+SLEEP = re.compile(r"\b(sleep|go to sleep|stand ?by|over and out)\b", re.I)   # ends the conversation silently
+BYE = re.compile(r"\b(thanks|thank you|that'?s all|goodbye|bye|73|seventy[- ]three)\b", re.I)
+SKIP = re.compile(r"\W*skip\W*", re.I)
+
+
+def called_regex(aliases: list[str]) -> re.Pattern:
+    """Matches the assistant's name as a speech-to-text engine may spell it (the CALLED check).
+
+    Nothing is transmitted unless this matches the transcript of the transmission: the on-device wake model alone has
+    scored 0.99 on unrelated speech, so the transcript is the confirmation. The whole transcript is searched, not
+    just its start: people say other things before calling the assistant.
+    """
+    words = sorted({a.strip().lower() for a in aliases if a.strip()}, key=len, reverse=True)
+    if not words:
+        raise ValueError("assistant.aliases is empty")
+    alt = "|".join(re.escape(w) + r"(?:'s)?" for w in words)
+    return re.compile(rf"\b({alt})\b", re.I)
+
+
+def question_refused(heard: str) -> bool:
+    return bool(BAD.search(heard) or PARROT.search(heard))
+
+
+def answer_refused(text: str) -> bool:
+    return bool(BAD.search(text) or URLISH.search(text))

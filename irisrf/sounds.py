@@ -1,0 +1,135 @@
+"""The acknowledgement sounds ("chirps"), made from formulas so no audio files need to be shipped or licensed.
+
+IrisRF writes ack_<id>.wav into the play directory at start-up (8 kHz, 16-bit mono). ``tools/make_sounds.py`` writes
+the same files into sounds/ for previewing.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+
+from .audio import RATE, morse
+
+SR = RATE
+
+# id, name, description (shown on the web page)
+SOUNDS: list[tuple[str, str, str]] = [
+    ("chirp", "Rising chirp", "two quick rising tones"),
+    ("morse_r", "Morse R", "·−· means \"received\" in CW"),
+    ("quindar", "Quindar tone", "the Apollo-era beep, 2525 Hz"),
+    ("scifi", "Sci-fi blip", "three fast rising notes"),
+    ("robot", "Robot burble", "a playful warble"),
+    ("sweep", "Soft sweep", "a smooth rising whoop"),
+    ("cyberpunk", "Cyberpunk", "detuned synth dive, glitch stutter, digital blip"),
+    ("bell", "Bell", "one bell ding with its octave"),
+    ("bell_rise", "Bell rise", "two bell notes rising, E then B"),
+    ("bell_trio", "Bell trio", "a quick three-note bell arpeggio"),
+    ("bell_soft", "Bell soft", "a soft bell chord with a little echo"),
+    ("bell_alert", "Bell alert", "up and back down"),
+]
+
+
+def _t(secs: float) -> np.ndarray:
+    return np.arange(int(secs * SR)) / SR
+
+
+def _env(n: int, attack: float = 0.005, release: float = 0.02) -> np.ndarray:
+    """Linear attack/release envelope (no clicks at the edges)."""
+    e = np.ones(n)
+    a, r = max(1, int(attack * SR)), max(1, int(release * SR))
+    e[:a] = np.linspace(0, 1, a)
+    e[-r:] = np.minimum(e[-r:], np.linspace(1, 0, r))
+    return e
+
+
+def _tone(f: float, secs: float) -> np.ndarray:
+    t = _t(secs)
+    return np.sin(2 * np.pi * f * t) * _env(len(t))
+
+
+def _sweep(f0: float, f1: float, secs: float) -> np.ndarray:
+    t = _t(secs)
+    f = np.linspace(f0, f1, len(t))
+    return np.sin(2 * np.pi * np.cumsum(f) / SR) * _env(len(t), 0.01, 0.05)
+
+
+def _gap(secs: float) -> np.ndarray:
+    return np.zeros(int(secs * SR))
+
+
+def _bells(notes: list[tuple[float, float]], secs: float, decay: float = 7.0, octave: float = 0.35,
+           echo: float = 0.0) -> np.ndarray:
+    """A sum of struck bells: each note (frequency f, start d) is sin(2*pi*f*(t-d)) * exp(-decay*(t-d)) for t >= d,
+    plus its octave (2f) a little quieter and decaying faster; optional echo (a delayed, quieter copy)."""
+    t = _t(secs)
+    y = np.zeros_like(t)
+    for f, d in notes:
+        u = t - d
+        on = u >= 0
+        y[on] += np.sin(2 * np.pi * f * u[on]) * np.exp(-decay * u[on])
+        y[on] += octave * np.sin(2 * np.pi * 2 * f * u[on]) * np.exp(-1.6 * decay * u[on])
+    if echo:
+        k = int(0.12 * SR)
+        y[k:] += echo * y[:-k]
+    att = int(0.003 * SR)
+    y[:att] *= np.linspace(0, 1, att)
+    y[-int(0.05 * SR):] *= np.linspace(1, 0, int(0.05 * SR))
+    return y
+
+
+def _make(sound_id: str) -> np.ndarray:
+    if sound_id == "chirp":          # two tones, 880 then 1320 Hz
+        return np.concatenate([_tone(880, 0.12), _gap(0.04), _tone(1320, 0.16)])
+    if sound_id == "morse_r":        # R (.-.) at 750 Hz, about 25 wpm
+        return morse("R", wpm=25, tone=750, amp=1.0, lead_s=0.02, tail_s=0.02) / 32767.0
+    if sound_id == "quindar":        # the 2525 Hz "intro tone", 250 ms
+        return np.concatenate([_gap(0.045), _tone(2525, 0.25), _gap(0.045)])
+    if sound_id == "scifi":          # three fast rising notes
+        return np.concatenate([_tone(1200, 0.08), _gap(0.025), _tone(1600, 0.08), _gap(0.025), _tone(2100, 0.10)])
+    if sound_id == "robot":          # FM warble: an 800 Hz carrier wobbled by a 22 Hz sine, pitch stepping up
+        t = _t(0.47)
+        fc = np.where(t < 0.22, 700, 1000)
+        f = fc + 180 * np.sin(2 * np.pi * 22 * t)
+        return np.sin(2 * np.pi * np.cumsum(f) / SR) * _env(len(t), 0.01, 0.04)
+    if sound_id == "sweep":          # smooth rising whoop, 500 -> 2200 Hz
+        return _sweep(500, 2200, 0.35)
+    if sound_id == "cyberpunk":
+        return _cyberpunk()
+    if sound_id == "bell":           # one ding with its octave (A5)
+        return _bells([(880, 0.0)], 0.95, decay=6.0)
+    if sound_id == "bell_rise":      # E6 then B6
+        return _bells([(1318.5, 0.0), (1975.5, 0.14)], 0.95, decay=6.5)
+    if sound_id == "bell_trio":      # quick C-E-G arpeggio
+        return _bells([(1046.5, 0.0), (1318.5, 0.09), (1568.0, 0.18)], 0.9, decay=7.0)
+    if sound_id == "bell_soft":      # soft chord, low octave partial, a little echo
+        return 0.8 * _bells([(659.3, 0.0), (830.6, 0.02), (987.8, 0.04)], 0.85, decay=5.0, octave=0.15, echo=0.3)
+    if sound_id == "bell_alert":     # up and back down
+        return _bells([(987.8, 0.0), (1318.5, 0.12), (987.8, 0.24)], 0.95, decay=7.5)
+    raise KeyError(sound_id)
+
+
+def _cyberpunk() -> np.ndarray:
+    """Two detuned square waves diving in pitch, bit-crushed, a stutter (the start repeated), and a high blip."""
+    t = _t(0.26)
+    f = 1400 * np.exp(-6.0 * t) + 300          # pitch dive
+    ph1 = np.cumsum(f) / SR
+    ph2 = np.cumsum(f * 1.012) / SR            # detuned partner
+    sq = np.sign(np.sin(2 * np.pi * ph1)) + np.sign(np.sin(2 * np.pi * ph2))
+    dive = 0.35 * sq * _env(len(t), 0.003, 0.03)
+    dive = np.round(dive * 8) / 8              # bitcrush: 4-ish bits
+    hold = 3                                   # and sample-rate reduction
+    dive = np.repeat(dive[::hold], hold)[:len(dive)]
+    stutter = np.concatenate([dive[:int(0.03 * SR)], _gap(0.012)] * 2)
+    blip = 0.6 * _tone(3000, 0.05)
+    return np.concatenate([stutter, dive, _gap(0.04), blip, _gap(0.02)])
+
+
+def make(sound_id: str, peak: float = 0.7) -> np.ndarray:
+    """One sound as 8 kHz int16, normalized to ``peak`` of full scale."""
+    y = _make(sound_id).astype(float)
+    y = y / (np.abs(y).max() + 1e-9) * peak
+    return (y * 32767).astype(np.int16)
+
+
+def ids() -> list[str]:
+    return [s[0] for s in SOUNDS]

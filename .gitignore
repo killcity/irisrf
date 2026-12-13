@@ -1,0 +1,33 @@
+# local configuration and secrets
+config.toml
+config/
+secrets/
+*.key
+*.secret
+*.pass
+.env
+# runtime data
+data/
+*.jsonl
+*.log
+handled.txt
+settings.json
+OFF
+recordings/
+rx/
+play/
+# models (bring your own; never commit third-party models)
+*.onnx
+*.tflite
+*.pt
+tools/wakeword/work/
+# python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/

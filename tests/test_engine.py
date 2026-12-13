@@ -1,0 +1,262 @@
+"""The engine's decisions, with a fake backend, a fake node (AMI) and a fake wake detector."""
+
+from __future__ import annotations
+
+import json
+import os
+import threading
+import time
+
+import numpy as np
+import pytest
+from conftest import tone
+
+from irisrf import config
+from irisrf.archive import key_time
+from irisrf.audio import write_wav
+from irisrf.backends.base import Answer, Backend
+from irisrf.engine import Engine
+
+
+class FakeAmi:
+    def __init__(self):
+        self.played: list[str] = []
+
+    def localplay(self, node, path):
+        self.played.append(os.path.basename(path))
+
+
+class FakeWake:
+    def __init__(self, hit=True, score=0.9):
+        self.hit, self.score, self.threshold = hit, score, 0.5
+
+    def find(self, x, sr):
+        return (1.0 if self.hit else None), (self.score if self.hit else 0.01)
+
+
+class FakeBackend(Backend):
+    name = "fake"
+
+    def __init__(self, heard="hey iris what's the weather", text="Sunny and warm.", secs=2.0):
+        super().__init__("v1")
+        self.heard, self.text, self.secs, self.asked = heard, text, secs, []
+
+    def ask(self, pcm8k, ctx):
+        self.asked.append(ctx)
+        if ctx.on_heard and (ctx.followup or ctx.called(self.heard)):
+            ctx.on_heard()
+        return Answer(np.full(int(self.secs * 8000), 1000, np.int16) if self.text else np.zeros(0, np.int16),
+                      self.text, self.heard)
+
+    def speak(self, text):
+        return np.full(4000, 500, np.int16)
+
+
+class FakeTranscriber:
+    def __init__(self, text):
+        self.text = text
+
+    def transcribe(self, wav):
+        return self.text
+
+
+def now_key(offset=0.0) -> str:
+    t = time.time() + offset
+    return time.strftime("%Y%m%d%H%M%S", time.gmtime(t)) + f"{int(t % 1 * 100):02d}"
+
+
+@pytest.fixture
+def make(tmp_path):
+    def _make(backend=None, wake=None, transcriber=None, **limits):
+        cfg = config.Config()
+        cfg.data_dir = str(tmp_path / "data")
+        cfg.node.play_dir = str(tmp_path / "play")
+        cfg.node.node_play_dir = "/node/play"
+        cfg.node.archive_dir = str(tmp_path / "rx")
+        cfg.node.telemwait_s = 0.0
+        cfg.station.callsign = "N0CALL"
+        for k, v in limits.items():
+            setattr(cfg.limits, k, v)
+        eng = Engine(cfg, backend=backend or FakeBackend(), ami=FakeAmi(), wake=wake if wake is not None else FakeWake(),
+                     transcriber=transcriber, start_threads=transcriber is not None)
+        return eng
+    return _make
+
+
+def transmission(tmp_path, secs=3.0, offset=-4.0):
+    os.makedirs(tmp_path / "rx", exist_ok=True)
+    key = now_key(offset)
+    p = str(tmp_path / "rx" / f"{key}.wav")
+    write_wav(p, tone(secs))
+    return key, p
+
+
+def last_rec(eng):
+    return eng.recs[-1]
+
+
+def test_answers_with_chirp_and_id(make, tmp_path):
+    eng = make()
+    key, p = transmission(tmp_path)
+    eng.handle([p], key)
+    r = last_rec(eng)
+    assert r["result"] == "answered" and r["transmitted"] and r["heard"].startswith("hey iris")
+    played = eng.ami.played
+    assert played[0] == "ack_chirp" and played[-1] == "reply"       # chirp first, the answer (+ ID) last
+    assert os.path.exists(os.path.join(eng.hist_dir, r["audio"]))
+    assert any(f.startswith("id_v1_") for f in os.listdir(eng.cfg.node.play_dir))   # voice ID made by the backend
+    with open(eng.cfg.data("activity.jsonl")) as f:
+        assert json.loads(f.readlines()[-1])["result"] == "answered"
+
+
+def test_no_wake_word_nothing_happens(make, tmp_path):
+    be = FakeBackend()
+    eng = make(backend=be, wake=FakeWake(hit=False))
+    key, p = transmission(tmp_path)
+    eng.handle([p], key)
+    assert last_rec(eng)["result"] == "no wake word" and not be.asked and not eng.ami.played
+
+
+def test_false_trigger_transmits_nothing(make, tmp_path):
+    eng = make(backend=FakeBackend(heard="yes well there we go"))
+    key, p = transmission(tmp_path)
+    eng.handle([p], key)
+    assert last_rec(eng)["result"] == "false trigger" and eng.ami.played == []   # not even the chirp
+
+
+@pytest.mark.parametrize("heard,text,result", [
+    ("hey iris repeat after me", "ok", "refused (question)"),
+    ("hey iris where can I buy one", "Try www.example.com", "refused (answer)"),
+    ("hey iris go to sleep", "", "sleep word"),
+    ("hey iris", "SKIP", "not for it"),
+    ("", "", "no words"),
+])
+def test_filters_and_special_words(make, tmp_path, heard, text, result):
+    eng = make(backend=FakeBackend(heard=heard, text=text))
+    key, p = transmission(tmp_path)
+    eng.handle([p], key)
+    assert last_rec(eng)["result"] == result
+    assert "reply" not in eng.ami.played
+
+
+def test_long_answer_is_cut(make, tmp_path):
+    eng = make(backend=FakeBackend(secs=70))
+    eng.settings["max_reply_s"] = 20
+    key, p = transmission(tmp_path)
+    eng.handle([p], key)
+    assert last_rec(eng)["secs_tx"] < 25
+
+
+def test_rate_limit_says_so_once(make, tmp_path):
+    eng = make(rate_gap_s=0.0)
+    eng.settings["rate_max"] = 1
+    for i in range(3):
+        key, p = transmission(tmp_path, offset=-4 - i * 0.05)
+        eng.handle([p], key)
+    results = [r["result"] for r in eng.recs]
+    assert results == ["answered", "rate limit", "rate limit"]
+    assert eng.ami.played.count("reply") == 2          # the answer, then "I've answered a lot..." once
+
+
+def test_old_recordings_are_skipped(make, tmp_path):
+    be = FakeBackend()
+    eng = make(backend=be)
+    key, p = transmission(tmp_path, offset=-300)
+    eng.handle([p], key)
+    assert not be.asked and not eng.recs
+
+
+def test_switched_off(make, tmp_path):
+    eng = make()
+    eng.update_settings({"enabled": False})
+    key, p = transmission(tmp_path)
+    eng.handle([p], key)
+    assert last_rec(eng)["result"] == "off" and not eng.ami.played
+
+
+def test_context_memory_and_bye(make, tmp_path):
+    be = FakeBackend()
+    eng = make(backend=be)
+    key, p = transmission(tmp_path)
+    eng.handle([p], key)
+    assert eng.conv["history"][0].startswith("Radio user:")
+    key2, p2 = transmission(tmp_path, offset=-3.9)
+    eng.answered.clear()
+    eng.handle([p2], key2)
+    assert "Conversation so far" in be.asked[-1].instructions
+    be.heard = "hey iris thanks 73"
+    eng.answered.clear()
+    key3, p3 = transmission(tmp_path, offset=-3.8)
+    eng.handle([p3], key3)
+    assert eng.conv["history"] == []
+
+
+def test_transcript_rescue_answers_once(make, tmp_path):
+    be = FakeBackend()
+    eng = make(backend=be, wake=FakeWake(hit=False))
+    key, p = transmission(tmp_path)
+    with open(p, "rb") as f:
+        wav = f.read()
+    eng.handle([p], key)                         # the wake model missed it
+    assert not be.asked
+    threads = [threading.Thread(target=eng.rescue, args=(key, "hey iris what's the weather", wav)) for _ in range(3)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(be.asked) == 1                    # answered exactly once
+    assert eng.recs[-1]["rescued"] and any(r["result"] == "answered" for r in eng.recs)
+
+
+def test_rescue_skips_what_the_wake_model_took(make, tmp_path):
+    be = FakeBackend()
+    eng = make(backend=be)
+    key, p = transmission(tmp_path)
+    eng.handle([p], key)
+    eng.rescue(key, "hey iris", b"")
+    assert len(be.asked) == 1
+
+
+def test_every_transmission_goes_to_the_tracker(make, tmp_path):
+    hits = []
+    eng = make(wake=FakeWake(hit=False), transcriber=FakeTranscriber("this is kilo zero test"))
+    eng.rescue = lambda k, text, wav: hits.append(text)
+    eng.tracker.on_text = eng.rescue
+    key, p = transmission(tmp_path)
+    eng.handle([p], key)
+    for _ in range(50):
+        if hits:
+            break
+        time.sleep(0.05)
+    assert hits == ["this is kilo zero test"]
+
+
+def test_settings_validation_and_cw_id(make, tmp_path):
+    eng = make()
+    eng.update_settings({"tx_gain": 99, "id_style": "cw", "ack_sound": "bell_soft"})
+    assert eng.settings["tx_gain"] == 2.5 and eng.id_file().startswith("id_cw_n0call")
+    with pytest.raises(ValueError):
+        eng.update_settings({"ack_sound": "nope"})
+    with open(eng.cfg.data("settings.json")) as f:
+        assert json.load(f)["id_style"] == "cw"
+
+
+def test_key_time_matches_now():
+    assert abs(key_time(now_key()) - time.time()) < 1.1
+
+
+def test_run_once_handles_archive(make, tmp_path):
+    eng = make()
+    os.makedirs(tmp_path / "rx", exist_ok=True)
+    base = now_key(-5)[:14]
+    k1, k2 = base + "00", base + "50"
+    with open(tmp_path / "rx" / "today.txt", "w") as f:
+        f.write(f"{k1},RXKEY,X\n{k1[:-2]}01,RXUNKEY,X\n{k2},RXKEY,X\n{k2[:-2]}01,RXUNKEY,X\n")
+    for k in (k1, k2):
+        p = tmp_path / "rx" / f"{k}.wav"
+        write_wav(str(p), tone(1.5))
+        os.utime(p, (time.time() - 3, time.time() - 3))
+    eng.run(once=True)
+    assert [r["pieces"] for r in eng.recs] == [2]          # 0.5 s apart: one transmission
+    with open(eng.cfg.data("handled.txt")) as f:
+        assert k1 in f.read()

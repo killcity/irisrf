@@ -1,0 +1,13 @@
+IrisRF
+Copyright 2026 The IrisRF contributors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The IrisRF logo's wordmark is drawn from the Inter typeface (converted to outlines),
+Copyright 2020 The Inter Project Authors, licensed under the SIL Open Font License 1.1
+(see docs/images/FONT-LICENSE-Inter-OFL.txt).
+
+The wake-word training tools in tools/wakeword use and adapt the training approach of
+openWakeWord (https://github.com/dscripka/openWakeWord, Apache License 2.0).
+
+Third-party software used by IrisRF keeps its own license: see THIRD-PARTY-NOTICES.md.

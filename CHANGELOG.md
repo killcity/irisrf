@@ -1,0 +1,29 @@
+# Changelog
+
+All notable changes to IrisRF are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/)
+and the project uses [semantic versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [0.1.0] - unreleased
+
+First public version, refactored from a private single-station prototype.
+
+### Added
+- Archive watcher for app_rpt `archivedir` with joining of receptions less than 0.8 s apart.
+- On-device wake word (openWakeWord, 80 ms steps, first and last 12 s of long transmissions).
+- Backends: `xai_realtime`, `openai_realtime`, `pipeline` (xAI / OpenAI / faster-whisper STT, OpenAI-compatible
+  or Anthropic LLM, xAI / OpenAI / Piper TTS); `gemini_live` outline.
+- Name confirmation from the transcript before anything is transmitted; transcript rescue for missed wake words,
+  answered at most once.
+- Chirp after confirmation, silent hold clips, "Checking on that.", rate limit with spoken notice, safety filters,
+  answer length limit cut at a pause, soft limiter, voice or CW ID after every answer.
+- Conversation mode, 5-minute context memory, sleep and goodbye words.
+- Callsign lookup tool (callook.info), trimmed to on-air-safe fields in code.
+- Web page with status, Q&A playback, charts, callsign statistics, sounds and live settings; `irisrf demo`.
+- Docker image (linux/amd64, linux/arm64), CI and release workflows.
+
+### Fixed (compared with the prototype)
+- Every transmission is now passed to the background transcript; the prototype returned before that step when the
+  wake model found nothing, so the transcript rescue and the callsign statistics never saw those transmissions.
+- Recording keys with hundredths of a second are merged by their real time gap.

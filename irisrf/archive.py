@@ -1,0 +1,79 @@
+"""Reading app_rpt's archive directory: which transmissions the node received and has finished recording.
+
+With ``archivedir`` set, app_rpt writes one WAV per keyup (named by its start time, ``archivedatefmt``) and a daily
+.txt event log with lines like ``20260101120000123,RXKEY,...`` / ``RXUNKEY`` / ``TXKEY`` / ``TXUNKEY`` / ``TELEMETRY``.
+Only RXKEY..RXUNKEY recordings are used: never the node's own transmissions.
+
+Use ``archivedatefmt = %Y%m%d%H%M%S%2q`` (16-digit keys with hundredths): with whole seconds, two receptions in the
+same second overwrite each other's files.
+"""
+
+from __future__ import annotations
+
+import calendar
+import glob
+import os
+import time
+
+
+def key_time(key: str) -> float:
+    """A recording key (UTC ``YYYYmmddHHMMSS`` plus optional hundredths) -> epoch seconds."""
+    t = calendar.timegm(time.strptime(key[:14], "%Y%m%d%H%M%S"))
+    frac = key[14:16]
+    return t + (int(frac) / 100.0 if frac.isdigit() and len(frac) == 2 else 0.0)
+
+
+def received(archive_dir: str, done: set[str], merge_gap: float = 0.8,
+             now: float | None = None) -> list[tuple[str, list[str], list[str]]]:
+    """Finished, not yet handled transmissions: ``[(first key, [keys], [wav paths])]``.
+
+    Receptions less than ``merge_gap`` s apart are joined into one transmission (a fluttering signal or a doubling
+    splits one question into several keyups). A group is finished when nothing new came for ``merge_gap`` s.
+    """
+    now = time.time() if now is None else now
+    segs: list[tuple[str, str]] = []
+    open_key = None
+    for logf in sorted(glob.glob(os.path.join(archive_dir, "*.txt")))[-2:]:   # today's and yesterday's log
+        with open(logf, errors="replace") as f:
+            for line in f:
+                fields = line.strip().split(",")
+                if len(fields) < 2:
+                    continue
+                if fields[1] == "RXKEY":
+                    open_key = fields[0]
+                elif fields[1] == "RXUNKEY" and open_key:
+                    segs.append((open_key, fields[0]))
+                    open_key = None
+    groups: list[list[tuple[str, str]]] = []
+    for k, end in segs:
+        if groups and key_time(k) - key_time(groups[-1][-1][1]) <= merge_gap:
+            groups[-1].append((k, end))
+        else:
+            groups.append([(k, end)])
+    out = []
+    for i, g in enumerate(groups):
+        last = i == len(groups) - 1
+        if last and open_key is not None and key_time(open_key) - key_time(g[-1][1]) <= merge_gap:
+            continue          # still going: a reception is open right after it
+        lastp = os.path.join(archive_dir, g[-1][0] + ".wav")
+        if last and (not os.path.exists(lastp) or now - os.path.getmtime(lastp) < merge_gap):
+            continue          # may still be continued
+        keys = [k for k, _ in g]
+        if keys[0] in done:
+            continue
+        paths = [os.path.join(archive_dir, k + ".wav") for k in keys]
+        if all(os.path.exists(p) for p in paths):
+            out.append((keys[0], keys, paths))
+    return out
+
+
+def cleanup(archive_dir: str, max_age_s: float, log=None) -> None:
+    """Recordings are short-lived: delete every WAV older than ``max_age_s`` (the node's own ones too)."""
+    now = time.time()
+    for p in glob.glob(os.path.join(archive_dir, "*.wav")):
+        try:
+            if now - os.path.getmtime(p) > max_age_s:
+                os.remove(p)
+        except OSError as e:
+            if log:
+                log("cannot delete", os.path.basename(p), e)

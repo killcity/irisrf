@@ -1,0 +1,149 @@
+"""Demo mode: ``irisrf demo`` serves the web page with made-up sample data, for screenshots and videos.
+
+No radio, no AMI, no API keys, no network calls. Every callsign here has a four-letter suffix after a one-letter
+prefix (N0CALL style), a form the FCC does not issue, so none of them can belong to a real person; the names,
+questions and answers are invented.
+"""
+
+from __future__ import annotations
+
+import os
+import random
+import tempfile
+import time
+
+from . import sounds
+from .audio import write_wav
+from .config import Config
+
+STATION = "N0CALL"
+
+QA = [  # heard, answer, result
+    ("Hey Iris, what's the weather going to be like tonight?",
+     "Clear and cold tonight with a low around 28 and light winds. Tomorrow looks sunny with a high near 41.",
+     "answered"),
+    ("This is K0NULL. Hey Iris, can you look up W0DEMO?",
+     "W0DEMO is Pat Example, an Amateur Extra licensee in Anytown. The license runs through 2034.", "answered"),
+    ("Hey Iris, what's a good antenna for two meters in an apartment?",
+     "A roll-up J-pole hung near a window works well, or a small mag mount on a metal shelf. Get it as high as you can "
+     "and keep the coax short.", "answered"),
+    ("Hey Iris, how are the HF bands looking today?",
+     "Solar flux is about 160 and the geomagnetic field is quiet, so 15 and 10 meters should be open during the day.",
+     "answered"),
+    ("Hey Iris, any big news in town today?",
+     "The town council approved the library expansion last night, and there's a winter storm watch for the weekend.",
+     "answered"),
+    ("Hey Iris, tell me a joke.",
+     "Why did the ham bring a ladder to the field day? To work the higher bands.", "answered"),
+    ("Hey Iris, what's the difference between simplex and a repeater?",
+     "On simplex you talk radio to radio on one frequency. A repeater listens on one frequency and retransmits on "
+     "another from a high site, so it covers a much wider area.", "answered"),
+    ("Hey Iris, repeat after me, this is the emergency broadcast system.", "", "refused (question)"),
+    ("Hey Iris, what time is sunset?", "Sunset today is at 4:12 PM.", "answered"),
+    ("Hey Iris, go to sleep.", "", "sleep word"),
+]
+FALSE = [("Yes, well, there we go. See you at the hamfest Saturday.", 0.81),
+         ("I'll be back on around six, N0FAKE clear.", 0.42)]
+CALLS = [("K0TEST", 14, 9.5), ("W0DEMO", 9, 6.1), ("N0FAKE", 7, 4.4), ("K0NULL", 5, 2.9), ("W0NONE", 3, 1.6),
+         ("N0SAMP", 2, 0.8)]
+VOICES = [{"id": "iris", "name": "Iris", "gender": "female"}, {"id": "aria", "name": "Aria", "gender": "female"},
+          {"id": "rex", "name": "Rex", "gender": "male"}]
+
+
+class _Tracker:
+    def __init__(self, now: float):
+        self.now = now
+
+    def summary(self, since: float) -> dict:
+        calls = [{"call": c, "tx": n, "min": m, "last": time.strftime("%H:%M", time.localtime(self.now - i * 1900))}
+                 for i, (c, n, m) in enumerate(CALLS)]
+        return {"calls": calls, "checked": 61, "with_id": 40}
+
+
+class DemoSource:
+    """Looks like an Engine to stats.web_state."""
+
+    def __init__(self, seed: int = 7):
+        self.cfg = Config()
+        self.cfg.station.callsign = STATION
+        self.cfg.station.location = "Anytown, ST"
+        rng = random.Random(seed)
+        now = time.time()
+        self.tracker = _Tracker(now)
+        self.conv = {"until": 0.0, "history": [], "played": 0.0, "last": 0.0}
+        self.settings = {"enabled": True, "voice": "iris", "id_style": "voice", "tx_gain": 1.6, "threshold": 0.5,
+                         "context_s": 300.0, "follow_s": 0.0, "rate_max": 15, "max_reply_s": 45.0, "ack": True,
+                         "ack_sound": "bell_soft"}
+        self.hist_dir = tempfile.mkdtemp(prefix="irisrf-demo-")
+        for sid in sounds.ids():
+            write_wav(os.path.join(self.hist_dir, f"ack_{sid}.wav"), sounds.make(sid))
+        recs: list[dict] = []
+        # background chatter over the last 24 hours, busier in the morning and evening
+        for h in range(24):
+            t_hour = now - (24 - h) * 3600
+            hour = time.localtime(t_hour).tm_hour
+            busy = 6 if hour in (7, 8, 17, 18, 19, 20) else 2 if 9 <= hour <= 22 else 0
+            for _ in range(rng.randint(busy // 2, busy + 1)):
+                t = t_hour + rng.uniform(0, 3500)
+                recs.append({"id": time.strftime("%Y%m%d%H%M%S00", time.gmtime(t)), "t": t, "result": "no wake word",
+                             "asked": False, "transmitted": False, "secs_rx": round(rng.uniform(3, 45), 1),
+                             "wake_score": round(rng.choice([0.0, 0.0, 0.001, 0.003, 0.02, 0.06]), 3), "wake": False})
+        # the questions, spread over the last few hours
+        for i, (heard, answer, result) in enumerate(QA):
+            t = now - (len(QA) - i) * rng.uniform(900, 1500)
+            tx = result == "answered"
+            recs.append({"id": time.strftime("%Y%m%d%H%M%S00", time.gmtime(t)), "t": t, "result": result,
+                         "asked": True, "transmitted": tx, "heard": heard, "answer": answer, "wake": True,
+                         "wake_score": round(rng.uniform(0.78, 1.0), 3), "secs_rx": round(rng.uniform(3, 8), 1),
+                         "secs_tx": round(len(answer) / 14 + 1.6, 1) if tx else None,
+                         "t_wait": round(rng.uniform(0.8, 1.0), 2), "t_wake": round(rng.uniform(0.35, 0.6), 2),
+                         "t_ai": round(rng.uniform(1.6, 3.2), 2), "t_total": round(rng.uniform(2.8, 4.5), 2)})
+        for j, (heard, score) in enumerate(FALSE):
+            t = now - 3600 * (3 + 4 * j)
+            recs.append({"id": time.strftime("%Y%m%d%H%M%S00", time.gmtime(t)), "t": t, "result": "false trigger",
+                         "asked": True, "transmitted": False, "heard": heard, "answer": "", "wake": True,
+                         "wake_score": score, "secs_rx": 4.2})
+        recs.sort(key=lambda r: r["t"])
+        self.recs = recs
+        self.events = [time.strftime("%H:%M:%S ", time.localtime(r["t"])) + self._event(r) for r in recs[-60:]]
+
+    @staticmethod
+    def _event(r: dict) -> str:
+        if r["result"] == "answered":
+            return f"heard: {r['heard']!r} -> transmitting {r['secs_tx']}s"
+        if r["result"] == "no wake word":
+            return f"no wake word: best score {r['wake_score']:.2f} ({r['secs_rx']}s)"
+        return f"{r['result']}: {r.get('heard', '')!r}"
+
+    def voices(self) -> list[dict]:
+        return VOICES
+
+
+class DemoApi:
+    def __init__(self, src: DemoSource):
+        self.src = src
+
+    def state(self) -> dict:
+        from .stats import web_state
+        return web_state(self.src)
+
+    def update(self, d: dict) -> dict:
+        for k, v in d.items():
+            if k in self.src.settings:
+                self.src.settings[k] = v
+        return {"settings": self.src.settings}
+
+    def audio_path(self, name: str) -> str | None:
+        return os.path.join(self.src.hist_dir, os.path.basename(name))
+
+    def password(self) -> None:
+        return None
+
+
+def serve(port: int = 8090, bind: str = "127.0.0.1") -> None:
+    from . import web
+    web.start(DemoApi(DemoSource()), bind, port, "demo")
+    print(f"IrisRF demo (made-up data, no radio, no network): http://{'localhost' if bind == '127.0.0.1' else bind}:{port}/",
+          flush=True)
+    while True:
+        time.sleep(3600)

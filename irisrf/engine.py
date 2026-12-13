@@ -1,0 +1,548 @@
+"""The IrisRF engine: watches the node's recordings, decides what to answer, and plays answers on the radio.
+
+For each finished transmission (archive.received):
+  1. on-device wake check (wake.py); every transmission is also queued for the background transcript (tracker.py)
+  2. no wake word: done (unless conversation mode is open, or the transcript rescue catches the name later)
+  3. the WHOLE transmission (wake phrase included) goes to the backend; its transcript must contain the assistant's
+     name (CALLED) before anything is transmitted. The on-device model alone has scored 0.99 on unrelated speech.
+  4. once the name is confirmed: the chirp, then silent hold clips keep the node keyed until the answer is ready;
+     "Checking on that." if the answer takes longer than limits.slow_s
+  5. filters on question and answer (safety.py), rate limit, length limit (cut at a pause), soft limiter
+  6. answer + station ID (voice or CW) after every answer, via AMI ``rpt localplay``
+
+Each transmission is answered at most once (``_answering``), whichever path (wake word or rescue) gets there first.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import threading
+import time
+import wave
+from collections.abc import Callable
+
+import numpy as np
+
+from . import archive, prompt, safety, sounds
+from .ami import Ami
+from .audio import RATE, cut_at_pause, louder, morse, read_wav, resample, spell_out, wav_bytes, write_wav
+from .backends import AskContext, Backend, make_backend, make_transcriber
+from .config import Config, secret
+from .tracker import Tracker
+
+HOLD_S = 1.0          # length of each silent hold clip
+LOG_MAX_BYTES = 5_000_000
+
+TOPICS = [("Weather", r"weather|temperature|rain|snow|forecast|wind|storm|cold|warm|sunny|cloud"),
+          ("News", r"news|story|happen|today'?s|headline|police|fire|town|city|election"),
+          ("Sports", r"football|baseball|hockey|basketball|soccer|game|score|playoffs?|quarterback|team"),
+          ("Ham radio", r"repeater|antenna|dipole|band|meter|megahertz|frequency|call ?sign|ham|radio|swr|propagation|"
+                        r"solar|hf|vhf|uhf|net"),
+          ("Time & date", r"\btime\b|sunset|sunrise|date|day is"),
+          ("Fun", r"joke|funny|story about you|riddle"),
+          ("Testing", r"test|hear me|there\?|are you there|still there|radio check")]
+
+SETTING_LIMITS = {"tx_gain": (1.0, 2.5), "threshold": (0.05, 0.95), "context_s": (0, 900), "follow_s": (0, 60),
+                  "rate_max": (1, 20), "max_reply_s": (10, 60)}
+
+
+def _slug(s: str) -> str:
+    return re.sub(r"[^a-z0-9_-]+", "_", s.lower())[:40]
+
+
+class Engine:
+    def __init__(self, cfg: Config, backend: Backend | None = None, ami: Ami | None = None, wake=None,
+                 transcriber=None, start_threads: bool = True):
+        self.cfg = cfg
+        os.makedirs(cfg.data_dir, exist_ok=True)
+        os.makedirs(cfg.node.play_dir, exist_ok=True)
+        self.events: list[str] = []
+        self.backend = backend if backend is not None else make_backend(cfg, self.log)
+        if ami is None:
+            ami = Ami(cfg.ami.host, cfg.ami.port, cfg.ami.user, secret(cfg.ami, "secret"))
+        self.ami = ami
+        if wake is None and cfg.wake.model:
+            from .wake import WakeDetector, ensure_feature_models
+            w = cfg.wake
+            mel, emb = w.melspec_model, w.embedding_model
+            if not (mel and emb):
+                mel, emb = ensure_feature_models(cfg.data("models"), log=self.log)
+            wake = WakeDetector(w.model, w.threshold, w.window_s, w.ncpu, mel, emb)
+        self.wake = wake
+        self.called = safety.called_regex(cfg.assistant.aliases)
+        self.base_instructions = prompt.base_instructions(cfg, cfg.assistant.web_search and
+                                                          self.backend.supports_web_search)
+        if hasattr(self.backend, "base_instructions"):
+            self.backend.base_instructions = self.base_instructions
+        lim = cfg.limits
+        self.settings = {"enabled": True, "voice": self.backend.voice, "id_style": cfg.station.id_style,
+                         "tx_gain": lim.tx_gain, "threshold": cfg.wake.threshold, "context_s": lim.context_s,
+                         "follow_s": lim.follow_s, "rate_max": lim.rate_max, "max_reply_s": lim.max_reply_s,
+                         "ack": cfg.ack.enabled, "ack_sound": cfg.ack.sound}
+        self.answered: list[float] = []
+        self._limit_said = 0.0
+        self._woke: set[str] = set()        # transmissions the wake model took (the rescue skips them)
+        self._answering: set[str] = set()   # transmissions already being answered: at most once each
+        self._answer_lock = threading.Lock()
+        self._rescue_lock = threading.Lock()
+        self._chirped: dict[str, str | None] = {"key": None, "current": None}
+        self._hold = {"active": False, "end": 0.0}
+        self.conv = {"until": 0.0, "history": [], "played": 0.0, "last": 0.0}   # played: when the last answer ends
+        self.recs: list[dict] = []
+        self._voice_cache: list[dict] | None = None
+        self.hist_dir = cfg.data("history")
+        self.load_settings()
+        self.load_activity()
+        self.write_sounds()
+        if transcriber is None and start_threads:
+            transcriber = make_transcriber(cfg, self.backend)
+        self.tracker = Tracker(transcriber, cfg.data("calls.jsonl"), self.log, on_text=self.rescue,
+                               workers=cfg.tracker.workers, min_s=cfg.tracker.min_s) if transcriber else None
+
+    # ---------------------------------------------------------------- logging
+    def log(self, *a) -> None:
+        line = time.strftime("%Y-%m-%d %H:%M:%S ") + " ".join(str(x) for x in a)
+        print(line, flush=True)
+        path = self.cfg.data("irisrf.log")
+        try:
+            if os.path.exists(path) and os.path.getsize(path) > LOG_MAX_BYTES:
+                os.replace(path, path + ".1")
+            with open(path, "a") as f:
+                f.write(line + "\n")
+        except OSError:
+            pass
+        self.events.append(line[11:])
+        del self.events[:-200]
+
+    # ---------------------------------------------------------------- files the node plays
+    def _play(self, name: str) -> str:
+        return os.path.join(self.cfg.node.play_dir, name)
+
+    def write_sounds(self) -> None:
+        """The chirps and the silent clips, written into the play directory (made from formulas: sounds.py)."""
+        for sid in sounds.ids():
+            p = self._play(f"ack_{sid}.wav")
+            if not os.path.exists(p):
+                write_wav(p, sounds.make(sid))
+        if not os.path.exists(self._play("hold.wav")):
+            write_wav(self._play("hold.wav"), np.zeros(int(HOLD_S * RATE), np.int16))
+        if not os.path.exists(self._play("silence.wav")):   # for rpt.conf idrecording when IDing by voice
+            write_wav(self._play("silence.wav"), np.zeros(int(0.05 * RATE), np.int16))
+
+    def spoken_clip(self, name: str, text: str, loud: bool = False) -> str:
+        """A fixed sentence in the current voice, made once and kept (e.g. "Checking on that.")."""
+        tag = hashlib.sha1(f"{self.backend.name}|{self.backend.voice}|{text}".encode()).hexdigest()[:8]
+        fn = f"{name}_{_slug(self.backend.voice)}_{tag}.wav"
+        path = self._play(fn)
+        if not os.path.exists(path):
+            x = self.backend.speak(text)
+            write_wav(path + ".tmp", louder(x, float(self.settings["tx_gain"])) if loud else x)
+            os.replace(path + ".tmp", path)
+        return fn
+
+    def id_file(self) -> str:
+        """The station ID clip played after every answer: Morse (made here) or the callsign in the current voice."""
+        st = self.cfg.station
+        if self.settings["id_style"] == "cw":
+            fn = f"id_cw_{_slug(st.callsign)}_{int(st.cw_wpm)}.wav"
+            if not os.path.exists(self._play(fn)):
+                write_wav(self._play(fn), morse(st.callsign, st.cw_wpm, st.cw_tone_hz))
+            return fn
+        return self.spoken_clip("id", st.id_text or spell_out(st.callsign))
+
+    # ---------------------------------------------------------------- the node: queue clips, keep it keyed
+    def _queue(self, name: str, secs: float) -> None:
+        """Queue a clip on the node and keep track of when the queue will run dry."""
+        base = os.path.join(self.cfg.node_play_dir, name[:-4] if name.endswith(".wav") else name)
+        self.ami.localplay(self.cfg.node.number, base)
+        self._hold["end"] = max(time.time(), self._hold["end"]) + self.cfg.node.telemwait_s + secs
+
+    def _keeper(self) -> None:
+        """While the answer is being made, keep one silent clip queued so the node never unkeys between the chirp
+        and the answer (each queued clip starts telemwait after the one before)."""
+        t0 = time.time()
+        while self._hold["active"] and time.time() - t0 < self.cfg.limits.hold_max_s:
+            if self._hold["end"] - time.time() < 0.6:
+                try:
+                    self._queue("hold", HOLD_S)
+                except Exception as e:
+                    self.log("hold failed:", repr(e)[:100])
+                    break
+            time.sleep(0.1)
+        self._hold["active"] = False
+
+    def start_hold(self) -> None:
+        if not self._hold["active"]:
+            self._hold["active"] = True
+            threading.Thread(target=self._keeper, daemon=True).start()
+
+    def stop_hold(self) -> None:
+        self._hold["active"] = False
+
+    def chirp(self, key: str | None = None) -> None:
+        """The acknowledgement: the question was heard, the answer is coming. Once per transmission, and only after
+        the backend confirmed the name (nothing is transmitted before that)."""
+        if not self.settings["ack"]:
+            return
+        key = key if key is not None else self._chirped["current"]
+        if key is not None and self._chirped["key"] == key:
+            return
+        self._chirped["key"] = key
+        try:
+            name = f"ack_{self.settings['ack_sound']}.wav"
+            x, _ = read_wav(self._play(name))
+            self._queue(name, len(x) / RATE)
+            self.start_hold()
+        except Exception as e:
+            self.log("couldn't chirp:", repr(e)[:120])
+
+    def say_checking(self) -> None:
+        try:
+            f = self.spoken_clip("filler", "Checking on that.", loud=True)
+            x, _ = read_wav(self._play(f))
+            self._queue(f, len(x) / RATE)
+            self.log('slow answer: said "Checking on that"')
+        except Exception as e:
+            self.log("couldn't say checking:", repr(e)[:120])
+
+    def transmit(self, answer: np.ndarray) -> float:
+        """The answer, a short pause, the station ID; louder; played. Returns its length in seconds."""
+        idx, _ = read_wav(self._play(self.id_file()))
+        out = louder(np.concatenate([answer, np.zeros(int(0.3 * RATE), np.int16), idx]),
+                     float(self.settings["tx_gain"]))
+        write_wav(self._play("reply.wav"), out)
+        self.stop_hold()
+        self._queue("reply", len(out) / RATE)
+        return len(out) / RATE
+
+    # ---------------------------------------------------------------- one transmission
+    def off(self) -> bool:
+        return os.path.exists(self.cfg.data("OFF")) or not self.settings["enabled"]
+
+    def handle(self, paths: list[str], key: str) -> None:
+        """One received transmission. Its record (no words kept unless the assistant was asked) goes to the activity
+        file for the web page's charts."""
+        rec = {"id": key, "t": archive.key_time(key), "result": "no wake word", "asked": False, "transmitted": False}
+        try:
+            rec["t_wait"] = round(time.time() - max(os.path.getmtime(p) for p in paths), 2)
+        except OSError:
+            pass
+        t0 = time.time()
+        try:
+            self._handle(paths, key, rec)
+        finally:
+            rec["t_total"] = round(rec.get("t_wait", 0) + time.time() - t0, 2)
+            if rec["result"] != "old":
+                self.record(rec)
+
+    def _handle(self, paths: list[str], key: str, rec: dict) -> None:
+        parts = []
+        for p in paths:
+            try:
+                parts.append(read_wav(p))
+            except Exception:
+                pass
+        if not parts:
+            return
+        sr = parts[0][1]
+        x = np.concatenate([a for a, r in parts if r == sr])
+        dur = len(x) / sr
+        rec.update(secs_rx=round(dur, 1), pieces=len(paths))
+        if len(paths) > 1:
+            self.log(f"{len(paths)} receptions joined into one transmission ({dur:.1f}s)")
+        tw = time.time()
+        t, score = self.wake.find(x, sr) if self.wake is not None else (None, 0.0)
+        rec.update(wake_score=round(float(score), 3), wake=t is not None, t_wake=round(time.time() - tw, 2))
+        started = archive.key_time(key)
+        if started + dur < time.time() - self.cfg.limits.old_s:
+            rec["result"] = "old"
+            self.log("old recording (from before a restart): skipped")
+            return
+        if t is not None:
+            self._woke.add(key)
+        # every transmission goes to the background transcript (callsigns + rescue), only AFTER _woke is updated so
+        # the rescue skips what the wake model already took
+        if self.tracker is not None:
+            self.tracker.add(key, started, round(dur, 1), wav_bytes(x, sr))
+        conv, now = self.conv, time.time()
+        follow = t is None and now < conv["until"] and started >= conv["played"] - 1
+        if t is None and now < conv["until"] and started < conv["played"] - 1:
+            self.log("transmission from before the answer finished: not a follow-up")
+        if t is None and (score >= 0.2 or dur >= 2.0):
+            self.log(f"no wake word: best score {score:.2f} ({dur:.1f}s, {key})")
+        if t is None and not follow:
+            if conv["history"] and now >= conv["until"] and now - conv["last"] > self.settings["context_s"]:
+                conv["history"] = []      # the conversation is over: forget it
+            return
+        self._chirped["current"] = key
+        if t is not None:
+            self.log(f"wake word (score {score:.2f}) at {t:.1f}s of {dur:.1f}s")
+            if now >= conv["until"] and now - conv["last"] > self.settings["context_s"]:
+                conv["history"] = []      # a new conversation: nothing asked recently
+        else:
+            self.log(f"follow-up in the conversation ({dur:.1f}s)")
+            t = 0.0
+        self.answer(x, sr, key, rec, follow, t)
+
+    def rescue(self, key: str, text: str, wav: bytes) -> None:
+        """The background transcript has the assistant's name but the wake model missed it: answer it now."""
+        if key in self._woke or not self.called.search(text or "") or self.off():
+            return
+        x, sr = read_wav(wav)
+        if archive.key_time(key) + len(x) / sr < time.time() - 30:
+            return   # ended more than 30 s ago: too late to be useful
+        self._woke.add(key)
+        self.log(f"wake word missed by the model but the transcript has it ({key}): answering")
+        with self._rescue_lock:
+            rec = {"id": key, "t": archive.key_time(key), "result": "no wake word", "asked": False,
+                   "transmitted": False, "rescued": True}
+            try:
+                self._chirped["current"] = key
+                self.answer(x, sr, key, rec, follow=False)
+            finally:
+                self.record(rec)
+
+    def answer(self, x: np.ndarray, sr: int, key: str, rec: dict, follow: bool, t: float = 0.0) -> None:
+        try:
+            self._answer(x, sr, key, rec, follow, t)
+        finally:
+            self.stop_hold()
+
+    def _rate_limited(self, rec: dict) -> bool:
+        lim, now = self.cfg.limits, time.time()
+        recent = [a for a in self.answered if now - a < lim.rate_window_s]
+        if len(recent) < int(self.settings["rate_max"]) and not (recent and now - recent[-1] < lim.rate_gap_s):
+            return False
+        rec["result"] = "rate limit"
+        self.log(f"rate limit ({len(recent)} answers in {lim.rate_window_s / 60:.0f} min): not answered")
+        if now - self._limit_said > lim.rate_window_s / 2:   # say it once, not on every try
+            self._limit_said = now
+            try:
+                f = self.spoken_clip("limit", "I've answered a lot of questions. Give me a minute and try again.")
+                y, _ = read_wav(self._play(f))
+                self.transmit(y)
+                self.log("told them about the rate limit")
+            except Exception as e:
+                self.log("couldn't say the rate limit:", repr(e)[:100])
+        return True
+
+    def _answer(self, x: np.ndarray, sr: int, key: str, rec: dict, follow: bool, t: float) -> None:
+        with self._answer_lock:
+            if key in self._answering:
+                rec["result"] = "duplicate"
+                return
+            self._answering.add(key)
+        if self.off():
+            rec["result"] = "off"
+            self.log("switched off: not answering")
+            return
+        if len(x) - int(t * sr) < (0.5 if not follow else 1.5) * sr:
+            rec["result"] = "too short"
+            self.log("too short")
+            return
+        if self._rate_limited(rec):
+            return
+        q = resample(x, sr, RATE)   # the whole transmission, wake phrase included: the name check needs it
+        conv = self.conv
+        ctx = AskContext(
+            instructions=prompt.with_context(self.base_instructions, conv["history"], follow),
+            followup=follow, on_slow=None if follow else self.say_checking,
+            on_heard=None if follow else (lambda: self.chirp(key)),
+            called=lambda s: bool(self.called.search(s or "")), slow_s=self.cfg.limits.slow_s,
+            accept_text=lambda s: not (safety.SKIP.fullmatch(s) or safety.answer_refused(s)), log=self.log)
+        t0 = time.time()
+        try:
+            ans = self.backend.ask(q, ctx)
+        except Exception as e:
+            rec["result"] = "backend error"
+            self.log("backend error:", repr(e)[:300])
+            return
+        heard, text, audio = ans.heard.strip(), ans.text.strip(), ans.audio
+        rec.update(asked=True, heard=heard, answer=text, t_ai=round(time.time() - t0, 2))
+        self.log(f"heard: {heard!r}  answer ({time.time() - t0:.1f}s): {text!r}")
+        if not heard:
+            rec["result"] = "no words"
+            self.log("nothing understood: not answered")
+            return
+        if not follow and not self.called.search(heard):
+            rec["result"] = "false trigger"
+            self.log("false wake: its name isn't in the transcript: not answered")
+            return
+        if safety.SLEEP.search(heard) and len(heard.split()) <= 6:
+            conv["until"] = conv["last"] = 0.0
+            conv["history"] = []
+            rec["result"] = "sleep word"
+            self.log("sleep word: conversation ended, nothing transmitted")
+            return
+        if safety.SKIP.fullmatch(text):
+            rec["result"] = "not for it"
+            self.log("not meant for it: stays quiet")
+            conv["until"] = time.time() + float(self.settings["follow_s"])
+            return
+        if safety.question_refused(heard):
+            rec["result"] = "refused (question)"
+            self.log("question refused by the filter (profanity, repeat-after-me or rule-breaking request)")
+            return
+        if safety.answer_refused(text) or not len(audio):
+            rec["result"] = "refused (answer)"
+            self.log("answer refused by the filter (profanity, a web address or phone number) or empty")
+            return
+        max_s = float(self.settings["max_reply_s"])
+        if len(audio) > max_s * RATE:
+            audio = cut_at_pause(audio, max_s)
+            self.log(f"answer cut at {len(audio) / RATE:.1f}s")
+        secs = self.transmit(audio)
+        rec.update(result="answered", transmitted=True, secs_tx=round(secs, 1), audio=self.save_history(rec["id"]))
+        self.answered.append(time.time())
+        del self.answered[:-100]
+        conv["played"] = time.time() + secs + 1.0
+        self.log(f"transmitting {secs:.1f}s")
+        conv["history"] = (conv["history"] + [f"Radio user: {heard}", f"You: {text}"])[-12:]
+        conv["last"] = time.time()
+        if safety.BYE.search(heard):
+            conv["until"] = conv["last"] = 0.0
+            conv["history"] = []
+            self.log("conversation ended")
+        else:
+            conv["until"] = time.time() + secs + float(self.settings["follow_s"])   # opens when the answer is played
+
+    # ---------------------------------------------------------------- settings (changed from the web page)
+    def apply_settings(self) -> None:
+        self.backend.voice = str(self.settings["voice"])
+        if self.wake is not None:
+            self.wake.threshold = float(self.settings["threshold"])
+
+    def update_settings(self, d: dict) -> dict:
+        new = dict(self.settings)
+        for k, v in d.items():
+            if k not in new:
+                continue
+            if k in ("enabled", "ack"):
+                new[k] = bool(v)
+            elif k == "voice":
+                if not re.fullmatch(r"[A-Za-z0-9_.-]{1,40}", str(v)):
+                    raise ValueError("bad voice")
+                new[k] = str(v)
+            elif k == "ack_sound":
+                if v not in sounds.ids():
+                    raise ValueError("unknown sound")
+                new[k] = v
+            elif k == "id_style":
+                new[k] = "cw" if v == "cw" else "voice"
+            else:
+                lo, hi = SETTING_LIMITS[k]
+                new[k] = min(hi, max(lo, float(v)))
+        old = dict(self.settings)
+        self.settings.update(new)
+        self.apply_settings()
+        if new["id_style"] != old["id_style"] or new["voice"] != old["voice"]:
+            try:
+                self.id_file()   # make the new ID clip now, so a failure shows here and not on the air
+            except Exception:
+                self.settings.clear()
+                self.settings.update(old)
+                self.apply_settings()
+                raise
+        with open(self.cfg.data("settings.json"), "w") as f:
+            json.dump(self.settings, f, indent=1)
+        changed = {k: v for k, v in self.settings.items() if old.get(k) != v}
+        if changed:
+            self.log("settings changed from the web page:", changed)
+        return {"settings": self.settings}
+
+    def load_settings(self) -> None:
+        p = self.cfg.data("settings.json")
+        if os.path.exists(p):
+            try:
+                with open(p) as f:
+                    saved = json.load(f)
+                self.settings.update({k: v for k, v in saved.items() if k in self.settings})
+                if self.settings["ack_sound"] not in sounds.ids():
+                    self.settings["ack_sound"] = "chirp"
+            except Exception as e:
+                self.log("settings.json unreadable:", e)
+        self.apply_settings()
+
+    # ---------------------------------------------------------------- activity (charts) and history (playback)
+    def record(self, rec: dict) -> None:
+        self.recs.append(rec)
+        del self.recs[:-5000]
+        with open(self.cfg.data("activity.jsonl"), "a") as f:
+            f.write(json.dumps(rec) + "\n")
+
+    def load_activity(self) -> None:
+        p = self.cfg.data("activity.jsonl")
+        if os.path.exists(p):
+            with open(p) as f:
+                for line in f.readlines()[-5000:]:
+                    try:
+                        self.recs.append(json.loads(line))
+                    except ValueError:
+                        pass
+
+    def save_history(self, rid: str) -> str:
+        """Keep a copy of the answer as transmitted, for playback on the web page (the last 40)."""
+        os.makedirs(self.hist_dir, exist_ok=True)
+        name = f"{rid}.wav"
+        shutil.copyfile(self._play("reply.wav"), os.path.join(self.hist_dir, name))
+        for old in sorted(os.listdir(self.hist_dir))[:-40]:
+            os.remove(os.path.join(self.hist_dir, old))
+        return name
+
+    def voices(self) -> list[dict]:
+        if self._voice_cache is None:
+            try:
+                self._voice_cache = self.backend.voices()
+            except Exception:
+                self._voice_cache = []
+            if not self._voice_cache:
+                v = self.backend.voice
+                return [{"id": v, "name": v, "gender": ""}]
+        return self._voice_cache
+
+    def web_state(self) -> dict:
+        from .stats import web_state
+        return web_state(self)
+
+    # ---------------------------------------------------------------- main loop
+    def run(self, sleep: Callable[[float], None] = time.sleep, once: bool = False) -> None:
+        cfg = self.cfg
+        os.makedirs(cfg.node.archive_dir, exist_ok=True)
+        state = cfg.data("handled.txt")
+        done: set[str] = set()
+        if os.path.exists(state):
+            with open(state) as f:
+                done = set(f.read().split())
+        self.backend.keep_ready()
+        wake = os.path.basename(cfg.wake.model) if self.wake else "none (transcript only)"
+        self.log(f"IrisRF listening on node {cfg.node.number}, backend {self.backend.name}, wake model {wake}, "
+                 f"threshold {self.settings['threshold']}")
+        while True:
+            for key, keys, paths in archive.received(cfg.node.archive_dir, done, cfg.node.merge_gap_s):
+                if any(time.time() - os.path.getmtime(p) < 0.3 for p in paths):
+                    continue  # the node may still be closing a file
+                unreadable = False
+                for p in paths:
+                    try:
+                        with wave.open(p, "rb") as w:
+                            w.getnframes()
+                    except Exception:
+                        unreadable = time.time() - os.path.getmtime(p) < 10
+                if unreadable:
+                    continue  # the header isn't written yet: try again shortly instead of losing it
+                done.update(keys)
+                with open(state, "a") as f:
+                    f.write("\n".join(keys) + "\n")
+                try:
+                    self.handle(paths, key)
+                except Exception as ex:
+                    self.log("error on", key, repr(ex)[:300])
+            archive.cleanup(cfg.node.archive_dir, cfg.node.keep_recordings_s, self.log)
+            self.backend.keep_ready()
+            if once:
+                return
+            sleep(0.15)

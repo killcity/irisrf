@@ -1,0 +1,59 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "irisrf"
+version = "0.1.0"
+description = "A voice assistant for amateur radio that runs next to an AllStarLink node"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+requires-python = ">=3.11"
+authors = [{ name = "IrisRF contributors" }]
+keywords = ["amateur radio", "ham radio", "allstarlink", "app_rpt", "voice assistant", "wake word"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: POSIX :: Linux",
+    "Topic :: Communications :: Ham Radio",
+]
+# The core needs only numpy. Everything else is per feature (see the extras below).
+dependencies = ["numpy>=1.24"]
+
+[project.optional-dependencies]
+# on-device wake word (openWakeWord ONNX runtime). openwakeword itself must be installed with
+# --no-deps (it pulls in training-only packages); see docker/Dockerfile and docs/WAKEWORD.md.
+wake = ["onnxruntime>=1.17", "tqdm", "requests"]
+# speech-to-speech backends (xai_realtime, openai_realtime)
+realtime = ["websockets>=12"]
+# local speech-to-text for the pipeline backend
+whisper = ["faster-whisper>=1.0"]
+# the pipeline backend with cloud STT/LLM/TTS needs nothing extra (stdlib HTTP).
+# Local Piper TTS is called as a separate program (it is GPL-3.0): `pip install piper-tts` yourself.
+dev = ["pytest>=8", "ruff>=0.5", "websockets>=12"]
+
+[project.scripts]
+irisrf = "irisrf.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/OWNER/irisrf"
+
+[tool.setuptools.packages.find]
+include = ["irisrf*"]
+
+[tool.setuptools.package-data]
+irisrf = ["web/assets/*"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = ["E501", "B008"]
+
+[tool.ruff.lint.per-file-ignores]
+"tools/wakeword/*" = ["B905", "E741"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
