@@ -52,15 +52,26 @@ an xAI product.
   "Iris, go to sleep" ends it silently.
 - **Repeater stats on the air**: "Hey Iris, when is the repeater busiest?", "what do people ask you about?";
   naming the most-heard callsigns is opt-in (`[stats] say_callsigns`).
-- **Self-introductions** on a schedule you set (days, time windows, only when the frequency has been quiet), with
-  your own greeting; or play one now from the web page (it still waits for a quiet moment).
+- **On-air hours** (07:00 to 22:00 every day by default; days and time windows, overnight works): outside them
+  it doesn't answer (wake word, follow-ups, transcript rescues) and doesn't introduce itself.
+- **Self-introductions** inside the on-air hours, only when the frequency has been quiet, with your own greeting;
+  or play one now from the web page (any time, but it still waits for a quiet moment).
+- A generous **rate limit** by default (15 answers per 10 minutes, at least 15 s apart), so callers rarely meet it.
+- **Station settings** on the web page: station callsign (spoken ID, "stroke" for a /suffix, or Morse at 22 wpm,
+  750 Hz, made for the new callsign), licensee / control operator and an optional name, which the assistant can
+  give when asked whose station it is.
+- **Usage meter**: answers, calls to the AI, audio sent and received, speech-to-text minutes, tool calls and
+  tokens (when the backend reports them) for today, 7 days and this month. Optionally the provider account's own
+  figures (xAI: percent of the monthly spending limit; OpenAI and Anthropic: this month's cost) with an admin key
+  you enter on the web page; keys stay in a private file on the station.
 - **Several wake words** side by side, each with its own threshold, and a **rename** mode: the old name keeps
   working for a while and callers get a one-line reminder of the new one.
 - Optional, private **captures** (off by default): demo exchanges, and real wake word calls from the air, labelled
   automatically (wake, missed, false wake, near miss) for training a better model for your station.
 - A password-protected web page: live status and on/off switch, recent questions with playback, frequency
   activity, response times, wake-score histogram, topics, outcomes, false triggers, callsigns heard (private),
-  chirp sound picker, announcements schedule and live settings.
+  chirp sound picker, announcements, usage, station, on-air hours and live settings. The assistant's name and
+  wake phrase come from your config everywhere on the page.
 - Docker image for linux/arm64 (Raspberry Pi) and linux/amd64.
 
 ## Screenshots
@@ -71,10 +82,10 @@ The web page, on a phone and on a desktop (made-up data from `irisrf demo`; rege
   <img src="docs/images/screenshots/phone-live-dark.png" alt="Live: recent questions and answers" width="24%">
   <img src="docs/images/screenshots/phone-stats-light.png" alt="Stats: questions, response time, wake scores" width="24%">
   <img src="docs/images/screenshots/phone-repeater-dark.png" alt="Repeater: activity and callsigns heard" width="24%">
-  <img src="docs/images/screenshots/phone-announce-dark.png" alt="Announcements: self-introduction schedule and wording" width="24%">
+  <img src="docs/images/screenshots/phone-announce-dark.png" alt="Announcements: self-introduction wording, inside the on-air hours" width="24%">
 </p>
 
-<p align="center"><img src="docs/images/screenshots/desktop-stats-dark.png" alt="Stats on a desktop" width="90%"></p>
+<p align="center"><img src="docs/images/screenshots/desktop-stats-dark.png" alt="Stats on a desktop, with the usage meter" width="90%"></p>
 
 ## Proper use
 

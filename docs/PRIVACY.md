@@ -18,7 +18,8 @@ Nothing is uploaded anywhere except to the AI provider you chose, and only as de
 | Activity log | `activity.jsonl` | until you delete it (the page reads the last 5000 lines) | per transmission: time, length, wake score, outcome. **Words only for questions asked of the assistant** (what it heard and what it answered) |
 | Callsign statistics | `calls.jsonl` | until you delete it | per transmission: time, length, callsigns heard. The transcript is thrown away at once |
 | Answer audio | `history/` | the last 40 | the assistant's own answers |
-| Settings, log | `settings.json`, `irisrf.log` | log rotates at 5 MB | the log has questions and answers |
+| Settings, log | `settings.json`, `irisrf.log` | log rotates at 5 MB | settings include the station and licensee callsigns and the optional operator name; the log has questions and answers |
+| Provider admin keys (optional) | `secrets/provider-keys.json` (file mode 0600, folder 0700) | until removed on the web page | the xAI management / OpenAI admin / Anthropic admin keys you entered for the usage meter |
 | Demo capture (**off** by default) | `demo/` | until you delete it | question audio (a person's voice) + answer audio + text |
 | Wake capture (**off** by default) | `wakecap/<label>/` + `index.jsonl` | `capture.wake_keep` clips per label | callers' voices saying (or nearly saying) the wake phrase |
 
@@ -32,6 +33,11 @@ Nothing is uploaded anywhere except to the AI provider you chose, and only as de
   `stt = "faster_whisper"`). Set `[tracker] enabled = false` if you don't want that; use local STT if you want
   nothing to leave the station.
 - **Callsign lookups** go to callook.info (public FCC data), one request per question.
+- **Provider usage** (only once you enter an admin or management key on the web page): every
+  `usage.refresh_min` minutes IrisRF asks that provider for the account's billing figures. Nothing about the
+  station or its users is sent. The usage meter's own numbers (Stats tab) are counted locally from `activity.jsonl`.
+- **Your station's callsign, licensee callsign and operator name** are part of the instructions sent with each
+  question, so the assistant can say whose station it is when asked. Leave the name empty if you'd rather not.
 
 Read your AI provider's data-retention terms: some keep requests for a while or use them for abuse monitoring.
 
@@ -60,3 +66,9 @@ quotes what anyone said or says who asked what.
 
 It shows questions and answers, playback of the assistant's answers and callsigns heard. It is password protected
 and meant for your LAN only: never forward its port to the internet (see [SECURITY.md](../SECURITY.md)).
+
+Provider admin keys entered on the page are written to `secrets/provider-keys.json` and never sent back: the page
+only learns whether a key is set. Admin keys can see (and often change) a whole organization's billing and keys,
+so prefer read-only keys where the provider offers them (xAI management keys can be limited to billing reads),
+and remove them on the page when you no longer want the account figures. Back up and share your data directory
+with this file in mind.

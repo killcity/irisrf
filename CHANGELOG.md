@@ -17,10 +17,22 @@ and the project uses [semantic versioning](https://semver.org/).
   wake / missed / false_wake / near_miss / unverified for training; switches on the web page.
 - Extra function tools for backends (`irisrf/functions.py`), next to the callsign lookup.
 - docs/PRIVACY.md; README sections on proper use and licensing; repository URLs.
+- On-air hours (`[on_air]`, default 07:00 to 22:00 every day): one schedule for answering (wake word, follow-ups,
+  transcript rescues) and self-introductions; "Play now" ignores it. Editable on the Settings tab; the status
+  line says when it's outside the hours or the off switch is on.
+- Station settings on the web page (Settings, Station): station callsign (new spoken and Morse IDs, "stroke" for a
+  /suffix), licensee / control operator (`station.licensee`) and optional name (`station.operator_name`), added
+  to each session's instructions; kept in `settings.json`.
+- Usage meter (Stats tab): per call audio in and out, tool calls and token counts when the backend reports them;
+  today / 7 days / this month with speech-to-text minutes. Optional provider account usage (`[usage]`) with
+  admin keys entered on the web page and kept in a 0600 file: xAI (percent of the spending limit), OpenAI and
+  Anthropic (this month's cost). Failures show on the page.
 - Wake word training tools: hard-negative mining, RNN and deeper heads, positives at a transmission start and in
   heavy hiss, hand-picked near misses.
 
 ### Changed
+- `[announce] windows` and `days` moved to `[on_air]`: self-introductions follow the on-air hours.
+- The web page takes the assistant's name and wake phrase from the config everywhere.
 - Goodbye and sleep words must name the assistant ("Goodbye, Iris", "Iris, go to sleep"): a "thanks" to another
   ham no longer ends conversation mode.
 
