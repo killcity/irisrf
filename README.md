@@ -13,7 +13,9 @@ frequency, followed by your station ID.
 <p align="center"><a href="https://github.com/killcity/irisrf">github.com/killcity/irisrf</a> · Apache-2.0 ·
 <a href="#proper-use">Proper use</a> · <a href="docs/PRIVACY.md">Privacy</a></p>
 
-<!-- Demo video: add the link here when it is public, e.g. [Watch the demo](https://youtu.be/...) -->
+<!-- Demo video: when it is public, replace VIDEO_URL and uncomment:
+<p align="center"><a href="VIDEO_URL"><img src="docs/images/irisrf-video-thumb-1280x720.jpg" alt="Watch the IrisRF demo" width="480"></a></p>
+-->
 
 IrisRF is a hobby project. It is not affiliated with or endorsed by AllStarLink, xAI, OpenAI, Anthropic, Google or
 any other company named here. "Grok" is a trademark of xAI; IrisRF can use xAI's API, but the project is not
@@ -63,13 +65,13 @@ an xAI product.
 
 ## Screenshots
 
-The web page, on a phone and on a desktop (made-up data from `irisrf demo`):
+The web page, on a phone and on a desktop (made-up data from `irisrf demo`; regenerate with `python tools/screenshots.py`):
 
 <p align="center">
   <img src="docs/images/screenshots/phone-live-dark.png" alt="Live: recent questions and answers" width="24%">
   <img src="docs/images/screenshots/phone-stats-light.png" alt="Stats: questions, response time, wake scores" width="24%">
   <img src="docs/images/screenshots/phone-repeater-dark.png" alt="Repeater: activity and callsigns heard" width="24%">
-  <img src="docs/images/screenshots/phone-sounds-dark.png" alt="Sounds: pick the acknowledgement chirp" width="24%">
+  <img src="docs/images/screenshots/phone-announce-dark.png" alt="Announcements: self-introduction schedule and wording" width="24%">
 </p>
 
 <p align="center"><img src="docs/images/screenshots/desktop-stats-dark.png" alt="Stats on a desktop" width="90%"></p>

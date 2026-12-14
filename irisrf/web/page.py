@@ -79,7 +79,7 @@ textarea,#an_role{width:100%;border-radius:8px;border:1px solid var(--line);back
 <div class="row2"><button class="btn ghost" id="an_add">+ Add a time window</button><button class="btn" id="an_savesched">Save schedule</button></div></div>
 <div class="card" style="grid-column:1/-1"><h2>What <span class="nm"></span> says</h2><div class="settings">
 <label>Greeting<textarea id="an_greet" rows="2" maxlength="300" placeholder="Welcome to the Anytown repeater!"></textarea></label>
-<label><span class="nm"></span> calls itself<input id="an_role" maxlength="60" placeholder="the club's helper"></label>
+<label><span><span class="nm"></span> calls itself</span><input id="an_role" maxlength="60" placeholder="the club's helper"></label>
 <button class="btn" id="an_saveword">Save wording</button>
 <div class="sub2">Full text (the station ID follows):</div><div class="preview" id="an_text"></div></div></div>
 </div></section>
@@ -88,7 +88,7 @@ textarea,#an_role{width:100%;border-radius:8px;border:1px solid var(--line);back
 <label>Loudness <span class="v" id="v_tx_gain"></span><input type="range" id="tx_gain" min="1" max="2.5" step="0.1"></label>
 <label>Wake-word sensitivity <span class="v" id="v_threshold"></span><input type="range" id="threshold" min="0.05" max="0.95" step="0.05"></label>
 <label>Remembers the last <span class="v" id="v_context_s"></span><input type="range" id="context_s" min="0" max="900" step="60"></label>
-<label>Chirp when <span class="nm"></span> hears a question<select id="ack"><option value="true">On (two quick beeps, then the answer)</option><option value="false">Off</option></select></label>
+<label><span>Chirp when <span class="nm"></span> hears a question</span><select id="ack"><option value="true">On (two quick beeps, then the answer)</option><option value="false">Off</option></select></label>
 <div class="row2"><label>Conversation mode<select id="follow_s"><option value="0">Off (wake word every time)</option><option value="30">On (30 s to reply)</option></select></label>
 <label>Answers per 10 minutes <span class="v" id="v_rate_max"></span><input type="range" id="rate_max" min="1" max="20" step="1"></label></div>
 <label>Longest answer <span class="v" id="v_max_reply_s"></span><input type="range" id="max_reply_s" min="10" max="60" step="5"></label>
