@@ -1,0 +1,62 @@
+# Privacy: what IrisRF keeps, and your responsibilities
+
+Amateur radio is public: anyone can listen, and transmissions have no expectation of privacy. That does not make
+it fine to record, keep, publish or train AI models on other people's voices without thinking about it. IrisRF
+keeps as little as it needs, keeps it on your station, and leaves anything more off until you turn it on.
+
+This is a practical guide, not legal advice. Laws on recording and on personal data (voice can count as biometric
+data in some places, e.g. under the EU GDPR or Illinois BIPA) differ by country and state.
+
+## What is stored, and where
+
+Everything lives in `data_dir` (the container's `/data`) and the node's archive directory on your own machine.
+Nothing is uploaded anywhere except to the AI provider you chose, and only as described below.
+
+| What | Where | Kept | Contains |
+|---|---|---|---|
+| The node's recordings of every keyup | node `archive_dir` | `node.keep_recordings_s` (15 min by default), then deleted | everyone's audio |
+| Activity log | `activity.jsonl` | until you delete it (the page reads the last 5000 lines) | per transmission: time, length, wake score, outcome. **Words only for questions asked of the assistant** (what it heard and what it answered) |
+| Callsign statistics | `calls.jsonl` | until you delete it | per transmission: time, length, callsigns heard. The transcript is thrown away at once |
+| Answer audio | `history/` | the last 40 | the assistant's own answers |
+| Settings, log | `settings.json`, `irisrf.log` | log rotates at 5 MB | the log has questions and answers |
+| Demo capture (**off** by default) | `demo/` | until you delete it | question audio (a person's voice) + answer audio + text |
+| Wake capture (**off** by default) | `wakecap/<label>/` + `index.jsonl` | `capture.wake_keep` clips per label | callers' voices saying (or nearly saying) the wake phrase |
+
+## What leaves your station
+
+- **Questions:** only a transmission in which the on-device wake model (or the transcript rescue) found the wake
+  phrase is sent to the AI backend, as audio, and nothing is transmitted unless the backend's transcript confirms
+  the phrase. In conversation mode, transmissions right after an answer are sent too.
+- **The transcript rescue and callsign statistics** (`[tracker]`) send **every** transmission longer than
+  `tracker.min_s` to the speech-to-text service you configured (or transcribe it locally with
+  `stt = "faster_whisper"`). Set `[tracker] enabled = false` if you don't want that; use local STT if you want
+  nothing to leave the station.
+- **Callsign lookups** go to callook.info (public FCC data), one request per question.
+
+Read your AI provider's data-retention terms: some keep requests for a while or use them for abuse monitoring.
+
+## Captures: off by default, and why
+
+Demo capture and wake capture record **other operators' voices**. They are useful (a demo video, a better wake
+word for your repeater) and they are off unless you set `[capture] demo` / `wake` or flip them on the web page.
+
+- **Keep captures private.** They stay on your station; the web page never serves them.
+- **Ask before you share.** Don't publish a recording (a video, a dataset, a bug report) that has someone else's
+  voice in it without their OK. Use your own exchanges for demos.
+- **Training a wake word for your own station** with calls captured on your frequency is the intended use.
+  **Publishing a model trained on other people's voices** (or giving it to others) is different: get the speakers'
+  consent first, or train shared models only on openly licensed data (see [WAKEWORD.md](WAKEWORD.md)).
+- Delete what you no longer need: `rm -r data/wakecap data/demo`.
+
+## Saying callsigns on the air
+
+The repeater_stats tool lets people ask "who's on the repeater most?". By default it gives only counts ("twelve
+stations this week"). With `[stats] say_callsigns = true` it may name the most-heard callsigns and their talk time.
+Callsigns are public identifiers that every station sends on the air, but being ranked out loud is not something
+everyone expects: if you turn it on, tell your regulars, and turn it off if someone objects. The assistant never
+quotes what anyone said or says who asked what.
+
+## The web page
+
+It shows questions and answers, playback of the assistant's answers and callsigns heard. It is password protected
+and meant for your LAN only: never forward its port to the internet (see [SECURITY.md](../SECURITY.md)).

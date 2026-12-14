@@ -79,6 +79,24 @@ list for a few days. Every transmission logs its best score. Raise the threshold
 lower it if real calls score low (the transcript rescue still catches most misses). Keep the 80 ms stepping in
 `irisrf/wake.py` as it is: bigger steps make openWakeWord skip frames and miss the phrase.
 
+## Collecting real calls from the air
+
+Turn on **wake capture** (`[capture] wake = true` or the switch on the web page) and IrisRF keeps each likely call
+in `<data_dir>/wakecap/`, labelled by what happened next, with an `index.jsonl` row (score, where the phrase ends,
+the transcript):
+
+| label | meaning | use |
+|---|---|---|
+| `wake` | the model fired and the transcript has the wake phrase | positives through your real radio path |
+| `missed` | the model did **not** fire, the transcript rescue caught the phrase | the most valuable positives |
+| `false_wake` | the model fired, no wake phrase in the transcript | hard negatives |
+| `near_miss` | scored at least `capture.wake_near` without firing | unknown: listen before using |
+| `unverified` | fired but was never checked (off, rate limit, ...) | listen before using |
+
+These are other people's voices: keep them on your station, and read [PRIVACY.md](PRIVACY.md) before you train a
+model you will share. A few hundred real `wake` and `missed` clips mixed into the synthetic positives (and
+`false_wake` into the negatives) make a model fit your repeater's audio much better.
+
 ## Licenses of what you train with
 
 - Do **not** use macOS `say` voices (or other system voices) to make training data for a model you share: Apple's
@@ -88,3 +106,5 @@ lower it if real calls score low (the transcript rescue still catches most misse
 - The resulting model is derived from the training data; if you publish it, say what it was trained on and
   include the required attributions (e.g. CC BY 4.0 for LibriTTS-R and LibriSpeech). See
   [LICENSE-AUDIT.md](LICENSE-AUDIT.md).
+- Recordings of people from the air (wake capture) are not openly licensed data: fine for your own station's
+  model, but get the speakers' consent before you publish a model trained on them.
