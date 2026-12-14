@@ -5,6 +5,13 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.17] - 2026-12-14
+
+### Fixed
+- "Hey Iris" <unkey> "are you there?": a transmission that is only the wake word now waits up to 6 seconds
+  (`[limits] name_wait_s`) for the question, and answers the two together. Before, the name alone was dropped as too
+  short and the question, which had no wake word, was ignored.
+
 ## [0.1.16] - 2026-12-14
 
 ### Added

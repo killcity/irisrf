@@ -118,6 +118,7 @@ class Engine:
         self._chirped: dict[str, str | None] = {"key": None, "current": None}
         self._hold = {"active": False, "end": 0.0}
         self.conv = {"until": 0.0, "history": [], "played": 0.0, "last": 0.0}   # played: when the last answer ends
+        self._named: dict | None = None   # a bare "Hey Iris" (name, then unkey): its audio and until when it waits
         self.recs: list[dict] = []
         self._voice_cache: list[dict] | None = None
         self.hist_dir = cfg.data("history")
@@ -327,6 +328,26 @@ class Engine:
             self.log("transmission from before the answer finished: not a follow-up")
         if t is None and (score >= 0.2 or dur >= 2.0):
             self.log(f"no wake word: best score {score:.2f} ({dur:.1f}s, {key})")
+        named = self._named
+        if t is None and not follow and named and named["key"] != key and named["end"] <= started <= named["until"]:
+            # "Hey Iris" <unkey, courtesy tone> "what time is it?": the question goes with the name before it
+            self._named = None
+            gap = np.zeros(int(0.3 * sr), dtype=x.dtype)
+            x = np.concatenate([resample(named["x"], named["sr"], sr).astype(x.dtype), gap, x])
+            self.log(f"the question after a bare wake word ({started - named['end']:.1f}s later): answering both together")
+            rec["after_name"] = named["key"]
+            self._chirped["current"] = key
+            if now >= conv["until"] and now - conv["last"] > self.settings["context_s"]:
+                conv["history"] = []
+            self.answer(x, sr, key, rec, False, 0.0)
+            return
+        if t is not None and not follow and len(x) - int(t * sr) < 0.5 * sr and not self.off() and self.on_air():
+            # only the name: they'll likely key up again with the question
+            self._named = {"key": key, "x": x, "sr": sr, "end": started + dur,
+                           "until": started + dur + float(self.cfg.limits.name_wait_s)}
+            rec["result"] = "name only"
+            self.log(f"wake word (score {score:.2f}) and nothing after it: waiting {self.cfg.limits.name_wait_s:.0f}s for the question")
+            return
         if t is None and not follow:
             if conv["history"] and now >= conv["until"] and now - conv["last"] > self.settings["context_s"]:
                 conv["history"] = []      # the conversation is over: forget it

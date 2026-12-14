@@ -301,3 +301,32 @@ def test_run_once_handles_archive(make, tmp_path):
     assert [r["pieces"] for r in eng.recs] == [2]          # 0.5 s apart: one transmission
     with open(eng.cfg.data("handled.txt")) as f:
         assert k1 in f.read()
+
+
+def test_bare_name_then_the_question_is_answered(make, tmp_path):
+    """14:56 on the air: "Hey Iris" <unkey, courtesy tone> "what's the weather?" 1.6 s later."""
+    be = FakeBackend()
+    eng = make(backend=be)
+    key, p = transmission(tmp_path, secs=1.4, offset=-6.0)    # wake word at 1.0 s, 0.4 s after it
+    eng.handle([p], key)
+    assert last_rec(eng)["result"] == "name only" and not be.asked
+    eng.wake = FakeWake(hit=False)                            # the question has no wake word
+    key2, p2 = transmission(tmp_path, secs=3.0, offset=-3.0)
+    eng.handle([p2], key2)
+    r = last_rec(eng)
+    assert r["result"] == "answered" and r["after_name"] == key and not be.asked[-1].followup
+    key3, p3 = transmission(tmp_path, secs=3.0, offset=-1.0)  # used once: the next one needs the name again
+    eng.answered.clear()
+    eng.handle([p3], key3)
+    assert last_rec(eng)["result"] != "answered"
+
+
+def test_bare_name_waits_only_a_few_seconds(make, tmp_path):
+    be = FakeBackend()
+    eng = make(backend=be)
+    key, p = transmission(tmp_path, secs=1.4, offset=-20.0)
+    eng.handle([p], key)
+    eng.wake = FakeWake(hit=False)
+    key2, p2 = transmission(tmp_path, secs=3.0, offset=-4.0)  # 14.6 s after the name: someone else talking
+    eng.handle([p2], key2)
+    assert last_rec(eng)["result"] != "answered" and not be.asked
