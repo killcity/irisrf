@@ -5,6 +5,8 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-14
+
 ### Fixed
 - In conversation mode, a follow-up that says her name ("thank you, Iris", "goodbye, Iris") is a follow-up even
   when the wake model fires on the name; it was thrown out as a false wake because it didn't start with "Hey Iris".
