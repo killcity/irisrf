@@ -5,6 +5,8 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-14
+
 ### Fixed
 - A short follow-up with no words in it (a kerchunk) is no longer logged as a backend error: when the realtime
   backend sends nothing back at all, there is nothing to answer.
