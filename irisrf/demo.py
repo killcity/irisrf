@@ -95,9 +95,13 @@ class DemoSource:
                 recs.append({"id": time.strftime("%Y%m%d%H%M%S00", time.gmtime(t)), "t": t, "result": "no wake word",
                              "asked": False, "transmitted": False, "secs_rx": round(rng.uniform(3, 45), 1),
                              "wake_score": round(rng.choice([0.0, 0.0, 0.001, 0.003, 0.02, 0.06]), 3), "wake": False})
-        # the questions, spread over the last few hours
+        # the questions, spread over the last few hours, but always inside today (charts and "today" counts are
+        # per local day, so just after midnight they'd otherwise be empty)
+        lt = time.localtime(now)
+        since_midnight = now - time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 0, 0, 0, 0, 0, -1))
+        step_max = max(5.0, (since_midnight - 30) / (len(QA) + 1))
         for i, (heard, answer, result) in enumerate(QA):
-            t = now - (len(QA) - i) * rng.uniform(900, 1500)
+            t = now - (len(QA) - i) * min(rng.uniform(900, 1500), step_max)
             tx = result == "answered"
             tool = (["lookup_callsign"] if "look up" in heard else ["web_search"] if re.search(r"weather|news|bands", heard)
                     else ["repeater_stats"] if "busiest" in heard else [])
