@@ -200,7 +200,7 @@ class Src:
 
 
 def test_repeater_stats_counts_and_privacy():
-    now = time.time()
+    now = time.mktime(time.localtime()[:3] + (12, 0, 0, 0, 0, -1))   # today at noon: all samples on one day at any hour
     recs = [{"t": now - 3600 * h, "secs_rx": 30.0, "result": "no wake word"} for h in range(1, 6)]
     recs.append({"t": now - 600, "secs_rx": 4.0, "result": "answered", "transmitted": True,
                  "heard": "hey iris what's the weather tonight"})

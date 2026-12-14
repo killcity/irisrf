@@ -40,8 +40,9 @@ def cmd_wake(a) -> None:
     cfg = _cfg(a.config)
     w = cfg.wake
     mel, emb = (w.melspec_model, w.embedding_model) if w.melspec_model else ensure_feature_models(cfg.data("models"))
-    det = WakeDetector(a.model or w.model, a.threshold if a.threshold is not None else w.threshold, w.window_s, w.ncpu,
-                       mel, emb)
+    # --model checks one model; otherwise every configured wake model, each with its own threshold (as the engine)
+    det = WakeDetector(a.model or w.all_models(), a.threshold if a.threshold is not None else w.threshold, w.window_s,
+                       w.ncpu, mel, emb, thresholds=None if a.model else w.thresholds)
     x, sr = read_wav(a.wav)
     t, score = det.find(x, sr)
     print(f"wake phrase {f'ends at {t:.2f}s' if t is not None else 'not found'}; best score {score:.3f}")
