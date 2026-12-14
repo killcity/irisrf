@@ -5,6 +5,9 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- The sign-in page says "Sign in to IrisRF" and shows nothing about the station.
+
 ## [0.1.5] - 2026-12-14
 
 ### Added

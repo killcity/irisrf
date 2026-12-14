@@ -116,7 +116,7 @@ def start(api: Api, bind: str, port: int, user: str) -> ThreadingHTTPServer:
             self.wfile.write(b)
 
         def _login_page(self, code: int = 200, error: str = "", name: str = "") -> None:
-            self._send(code, login_page(opt("station", "") or "", error, bool(opt("totp_secret")), name),
+            self._send(code, login_page(error, bool(opt("totp_secret")), name),
                        "text/html; charset=utf-8", {"Content-Security-Policy": LOGIN_CSP})
 
         def _login(self) -> None:
@@ -226,9 +226,6 @@ class EngineApi:
 
     def session_key_path(self) -> str:
         return self.engine.cfg.data("web-session.key")
-
-    def station(self) -> str:
-        return self.engine.settings.get("station_call") or self.engine.cfg.station.callsign
 
     def log(self, *a) -> None:
         self.engine.log(*a)
