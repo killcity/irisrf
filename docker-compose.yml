@@ -11,7 +11,7 @@ services:
     user: "1000:1000"                       # must be able to read the node's recordings and write play/
     environment:
       - IRISRF_CONFIG=/config/config.toml
-      - TZ=America/New_York                 # your time zone (charts and the web page use local time)
+      - TZ=Etc/UTC                          # your time zone, e.g. America/Chicago (charts and the web page use local time)
       # - XAI_API_KEY=...                   # better: key_file in config.toml pointing at /run/secrets/...
     volumes:
       - ./config:/config:ro                 # config.toml and your wake model (e.g. /config/hey_iris.onnx)
