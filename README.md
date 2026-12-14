@@ -1,3 +1,4 @@
+<p align="center"><img src="docs/images/irisrf-mascot.svg" alt="Iris, the IrisRF bot, holding a handheld radio" width="150"></p>
 <p align="center"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/irisrf-logo-dark.svg">
   <img src="docs/images/irisrf-logo-light.svg" alt="IrisRF" width="360">
@@ -45,6 +46,19 @@ an xAI product.
   activity, response times, wake-score histogram, topics, outcomes, false triggers, callsigns heard (private),
   chirp sound picker and live settings.
 - Docker image for linux/arm64 (Raspberry Pi) and linux/amd64.
+
+## Screenshots
+
+The web page, on a phone and on a desktop (made-up data from `irisrf demo`):
+
+<p align="center">
+  <img src="docs/images/screenshots/phone-live-dark.png" alt="Live: recent questions and answers" width="24%">
+  <img src="docs/images/screenshots/phone-stats-light.png" alt="Stats: questions, response time, wake scores" width="24%">
+  <img src="docs/images/screenshots/phone-repeater-dark.png" alt="Repeater: activity and callsigns heard" width="24%">
+  <img src="docs/images/screenshots/phone-sounds-dark.png" alt="Sounds: pick the acknowledgement chirp" width="24%">
+</p>
+
+<p align="center"><img src="docs/images/screenshots/desktop-stats-dark.png" alt="Stats on a desktop" width="90%"></p>
 
 ## Try the web page (no radio, no keys)
 
