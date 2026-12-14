@@ -203,6 +203,25 @@ def test_context_memory_and_bye(make, tmp_path):
     assert eng.conv["history"] == []
 
 
+def test_name_without_hey_in_conversation_is_a_follow_up(make, tmp_path):
+    be = FakeBackend()
+    eng = make(backend=be)                       # FakeWake fires on every transmission, as it did on "...Iris" live
+    key, p = transmission(tmp_path)
+    eng.handle([p], key)
+    eng.conv["played"] = time.time() - 10        # her answer ended before the next keyups (as on the air)
+    be.heard = "oh thank you iris"               # no "hey": a new question would be thrown out, a follow-up is not
+    eng.answered.clear()
+    key2, p2 = transmission(tmp_path, offset=-3.9)
+    eng.handle([p2], key2)
+    assert last_rec(eng)["result"] == "answered" and be.asked[-1].followup
+    be.heard = "thank you for that goodbye iris"
+    eng.answered.clear()
+    eng.conv["played"] = time.time() - 10
+    key3, p3 = transmission(tmp_path, offset=-3.8)
+    eng.handle([p3], key3)
+    assert last_rec(eng)["result"] != "false trigger" and eng.conv["history"] == []   # the goodbye ends it
+
+
 def test_transcript_rescue_answers_once(make, tmp_path):
     be = FakeBackend()
     eng = make(backend=be, wake=FakeWake(hit=False))

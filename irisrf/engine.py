@@ -302,7 +302,13 @@ class Engine:
         if self.tracker is not None and not self.off() and self.on_air():
             self.tracker.add(key, started, round(dur, 1), wav_bytes(x, sr))
         conv, now = self.conv, time.time()
-        follow = t is None and now < conv["until"] and started >= conv["played"] - 1
+        # in conversation mode everything after the answer is a follow-up, even when the wake model fires on her name
+        # ("thanks, Iris", "goodbye, Iris"): otherwise it would need the whole wake phrase and be thrown out
+        in_conv = now < conv["until"] and started >= conv["played"] - 1
+        if in_conv and t is not None:
+            self.log(f"wake word (score {score:.2f}) during the conversation: taken as a follow-up")
+            t = None
+        follow = t is None and in_conv
         if t is None and now < conv["until"] and started < conv["played"] - 1:
             self.log("transmission from before the answer finished: not a follow-up")
         if t is None and (score >= 0.2 or dur >= 2.0):
