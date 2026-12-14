@@ -298,8 +298,8 @@ class Engine:
         if t is not None:
             self._woke.add(key)
         # every transmission goes to the background transcript (callsigns + rescue), only AFTER _woke is updated so
-        # the rescue skips what the wake model already took; paused while the assistant is off (no speech-to-text use)
-        if self.tracker is not None and not self.off():
+        # the rescue skips what the wake model already took; paused while off or outside the on-air hours (no speech-to-text use)
+        if self.tracker is not None and not self.off() and self.on_air():
             self.tracker.add(key, started, round(dur, 1), wav_bytes(x, sr))
         conv, now = self.conv, time.time()
         follow = t is None and now < conv["until"] and started >= conv["played"] - 1
