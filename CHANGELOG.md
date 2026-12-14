@@ -5,6 +5,8 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-14
+
 ### Added
 - Heard callsigns are checked against the FCC license data (callook.info, `[tracker] verify`, on by default): a call
   speech-to-text misheard ("KZ1NZD" for "KC1NZD", "WX1DW" for "WX1D") is merged into the licensed call it is one
