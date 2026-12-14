@@ -40,7 +40,8 @@ class PipelineBackend(Backend):
             timer.daemon = True
             timer.start()
         try:
-            text = self.llm.chat(ctx.instructions, heard)
+            kw = {"tools": self.extra_tools} if self.extra_tools else {}
+            text = self.llm.chat(ctx.instructions, heard, **kw)
             if not text or (ctx.accept_text is not None and not ctx.accept_text(text)):
                 return Answer(EMPTY, text, heard)
             audio = self.tts.speak(text, self.voice)

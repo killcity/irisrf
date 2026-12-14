@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 from abc import ABC, abstractmethod
 
-from .. import callsign
+from .. import callsign, functions
 from ..config import secret
 from .http import bearer, post_json
 
@@ -19,7 +19,17 @@ MAX_TOOL_ROUNDS = 3
 
 class LLM(ABC):
     @abstractmethod
-    def chat(self, instructions: str, question: str) -> str: ...
+    def chat(self, instructions: str, question: str, tools: list | None = None) -> str:
+        """``tools``: extra functions.Tool besides the callsign lookup."""
+
+
+def _run_extra(tools: list, name: str, arguments, log) -> dict | None:
+    t = functions.find(tools or [], name)
+    if t is None:
+        return None
+    res = functions.call(t, arguments)
+    log(f"{name}:", json.dumps(res)[:160])
+    return res
 
 
 class OpenAICompatLLM(LLM):
@@ -29,12 +39,12 @@ class OpenAICompatLLM(LLM):
         self.extra_body, self.timeout, self.callook_url = extra_body or {}, timeout, callook_url
         self.log = log or (lambda *a: None)
 
-    def chat(self, instructions: str, question: str) -> str:
+    def chat(self, instructions: str, question: str, tools: list | None = None) -> str:
         messages: list[dict] = [{"role": "system", "content": instructions}, {"role": "user", "content": question}]
         for _ in range(MAX_TOOL_ROUNDS + 1):
             body = {"model": self.model, "messages": messages, **self.extra_body}
             if self.tools:
-                body["tools"] = [callsign.CHAT_TOOL]
+                body["tools"] = [callsign.CHAT_TOOL] + [t.chat() for t in tools or []]
             r = post_json(f"{self.base_url}/chat/completions", body, bearer(self.key), self.timeout)
             msg = r["choices"][0]["message"]
             calls = msg.get("tool_calls") or []
@@ -47,7 +57,7 @@ class OpenAICompatLLM(LLM):
                     res = callsign.run_tool(fn.get("arguments"), self.callook_url)
                     self.log("callsign lookup:", json.dumps(res)[:160])
                 else:
-                    res = {"error": "unknown tool"}
+                    res = _run_extra(tools, fn.get("name"), fn.get("arguments"), self.log) or {"error": "unknown tool"}
                 messages.append({"role": "tool", "tool_call_id": c.get("id"), "content": json.dumps(res)})
         return ""
 
@@ -63,9 +73,10 @@ class AnthropicLLM(LLM):
         self.timeout, self.callook_url = timeout, callook_url
         self.log = log or (lambda *a: None)
 
-    def chat(self, instructions: str, question: str) -> str:
+    def chat(self, instructions: str, question: str, tools: list | None = None) -> str:
+        extra = list(tools or [])
         messages: list[dict] = [{"role": "user", "content": question}]
-        tools: list[dict] = [callsign.ANTHROPIC_TOOL]
+        tools = [callsign.ANTHROPIC_TOOL] + [t.anthropic() for t in extra]
         if self.web_search:
             tools.append({"type": "web_search_20260209", "name": "web_search", "max_uses": 2})
         headers = {"x-api-key": self.key, "anthropic-version": self.version}
@@ -88,7 +99,7 @@ class AnthropicLLM(LLM):
                     res = callsign.run_tool(b.get("input") or {}, self.callook_url)
                     self.log("callsign lookup:", json.dumps(res)[:160])
                 else:
-                    res = {"error": "unknown tool"}
+                    res = _run_extra(extra, b.get("name"), b.get("input") or {}, self.log) or {"error": "unknown tool"}
                 results.append({"type": "tool_result", "tool_use_id": b.get("id"), "content": json.dumps(res)})
             messages.append({"role": "user", "content": results})
         return ""

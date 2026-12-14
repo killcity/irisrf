@@ -25,7 +25,7 @@ import time
 
 import numpy as np
 
-from .. import callsign
+from .. import callsign, functions
 from ..audio import RATE, resample
 from .base import EMPTY, Answer, AskContext, Backend, Speaker, Transcriber, run_later
 
@@ -164,10 +164,15 @@ class RealtimeBackend(Backend):
                         names[item.get("call_id", "")] = names[item.get("id", "")] = item.get("name", "")
                 elif t == "response.function_call_arguments.done":
                     name = e.get("name") or names.get(e.get("call_id", "")) or names.get(e.get("item_id", ""))
+                    extra = functions.find(self.extra_tools, name)
                     if name == callsign.TOOL_NAME:
                         res = await asyncio.get_running_loop().run_in_executor(
                             None, callsign.run_tool, e.get("arguments"), self.callook_url)
                         self.log("callsign lookup:", json.dumps(res)[:160])
+                    elif extra is not None:
+                        res = await asyncio.get_running_loop().run_in_executor(
+                            None, functions.call, extra, e.get("arguments"))
+                        self.log(f"{name}:", json.dumps(res)[:160])
                     else:
                         res = {"error": "unknown tool"}
                     await ws.send(json.dumps({"type": "conversation.item.create", "item": {
@@ -207,7 +212,8 @@ class XaiRealtime(RealtimeBackend):
     rate = 8000
 
     def session(self, instructions: str) -> dict:
-        tools = ([{"type": "web_search"}] if self.web_search else []) + [callsign.REALTIME_TOOL]
+        tools = (([{"type": "web_search"}] if self.web_search else []) + [callsign.REALTIME_TOOL]
+                 + [t.realtime() for t in self.extra_tools])
         return {"voice": self.voice, "instructions": instructions, "turn_detection": {"type": None},
                 "reasoning": {"effort": "none"}, "tools": tools,
                 "audio": {"input": {"format": {"type": "audio/pcm", "rate": self.rate}},
@@ -227,7 +233,8 @@ class OpenAIRealtime(RealtimeBackend):
 
     def session(self, instructions: str) -> dict:
         return {"type": "realtime", "model": self.model, "instructions": instructions,
-                "output_modalities": ["audio"], "tools": [callsign.REALTIME_TOOL], "tool_choice": "auto",
+                "output_modalities": ["audio"], "tools": [callsign.REALTIME_TOOL] + [t.realtime() for t in self.extra_tools],
+                "tool_choice": "auto",
                 "audio": {"input": {"format": {"type": "audio/pcm", "rate": self.rate}, "turn_detection": None,
                                     "transcription": {"model": self.transcription_model, "language": "en"}},
                           "output": {"format": {"type": "audio/pcm", "rate": self.rate}, "voice": self.voice}}}

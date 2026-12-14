@@ -62,6 +62,7 @@ class Backend(ABC):
 
     def __init__(self, voice: str = ""):
         self.voice = voice
+        self.extra_tools: list = []   # functions.Tool, besides the built-in callsign lookup (set by the engine)
 
     @abstractmethod
     def ask(self, pcm8k: np.ndarray, ctx: AskContext) -> Answer: ...
