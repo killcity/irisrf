@@ -96,7 +96,11 @@ def start(api: Api, bind: str, port: int, user: str) -> ThreadingHTTPServer:
             return False
 
         def _same_origin(self) -> bool:
-            """A browser POST must come from this site (with the SameSite cookie: no cross-site requests)."""
+            """A browser POST must come from this site (with the SameSite cookie: no cross-site requests). Browsers
+            say where a request came from in Sec-Fetch-Site; older ones only in Origin (which may be "null")."""
+            site = self.headers.get("Sec-Fetch-Site")
+            if site:
+                return site in ("same-origin", "none")
             o = self.headers.get("Origin") or self.headers.get("Referer")
             return not o or urlsplit(o).netloc == self.headers.get("Host", "")
 
@@ -108,7 +112,7 @@ def start(api: Api, bind: str, port: int, user: str) -> ThreadingHTTPServer:
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("X-Frame-Options", "DENY")
-            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Referrer-Policy", "same-origin")   # no-referrer makes browsers send Origin: null
             if self._https():
                 self.send_header("Strict-Transport-Security", "max-age=31536000")
             for k, v in (headers or {}).items():

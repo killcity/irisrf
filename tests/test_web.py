@@ -130,10 +130,14 @@ def test_lockout_after_five_failures(server, monkeypatch):
     assert sign_in(url, headers={"Cf-Connecting-IP": "198.51.100.10"})[0] == 303   # another address is fine
 
 
-def test_cross_site_post_is_refused(server):
+def test_cross_site_post_is_refused(server, monkeypatch):
+    monkeypatch.setattr(web.time, "sleep", lambda s: None)
     url = server(PwApi(DemoSource()))
     st, _, _ = raw(url + "/api/settings", b"{}", {"Origin": "https://evil.example", "Content-Type": "application/json"})
     assert st == 403
+    assert raw(url + "/api/settings", b"{}", {"Sec-Fetch-Site": "cross-site"})[0] == 403
+    # a browser signing in on the page itself: Sec-Fetch-Site same-origin, and Origin may even be "null"
+    assert sign_in(url, headers={"Sec-Fetch-Site": "same-origin", "Origin": "null"})[0] == 303
 
 
 class TotpApi(PwApi):
