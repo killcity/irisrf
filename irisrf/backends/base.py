@@ -22,6 +22,19 @@ class Answer:
     audio: np.ndarray = field(default_factory=lambda: EMPTY)
     text: str = ""
     heard: str = ""
+    # for the usage meter: the function tools it called, and token counts when the provider reports them
+    # ({"input_tokens", "output_tokens", "total_tokens"}; empty when it doesn't)
+    tools: list[str] = field(default_factory=list)
+    usage: dict = field(default_factory=dict)
+
+
+def add_usage(total: dict, input_tokens=None, output_tokens=None, total_tokens=None) -> None:
+    """Add one response's token counts to a running total (None: not reported)."""
+    for k, v in (("input_tokens", input_tokens), ("output_tokens", output_tokens), ("total_tokens", total_tokens)):
+        if isinstance(v, int | float):
+            total[k] = total.get(k, 0) + int(v)
+    if "total_tokens" not in total and ("input_tokens" in total or "output_tokens" in total):
+        total["total_tokens"] = total.get("input_tokens", 0) + total.get("output_tokens", 0)
 
 
 @dataclass

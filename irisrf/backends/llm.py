@@ -12,15 +12,19 @@ from abc import ABC, abstractmethod
 
 from .. import callsign, functions
 from ..config import secret
+from .base import add_usage
 from .http import bearer, post_json
 
 MAX_TOOL_ROUNDS = 3
 
 
 class LLM(ABC):
+    metered = True   # chat() takes ``meter``
+
     @abstractmethod
-    def chat(self, instructions: str, question: str, tools: list | None = None) -> str:
-        """``tools``: extra functions.Tool besides the callsign lookup."""
+    def chat(self, instructions: str, question: str, tools: list | None = None, meter: dict | None = None) -> str:
+        """``tools``: extra functions.Tool besides the callsign lookup. ``meter``: filled with {"tools": [names],
+        "usage": {token counts}} for the usage meter."""
 
 
 def _run_extra(tools: list, name: str, arguments, log) -> dict | None:
@@ -39,13 +43,17 @@ class OpenAICompatLLM(LLM):
         self.extra_body, self.timeout, self.callook_url = extra_body or {}, timeout, callook_url
         self.log = log or (lambda *a: None)
 
-    def chat(self, instructions: str, question: str, tools: list | None = None) -> str:
+    def chat(self, instructions: str, question: str, tools: list | None = None, meter: dict | None = None) -> str:
+        meter = meter if meter is not None else {}
+        used, usage = meter.setdefault("tools", []), meter.setdefault("usage", {})
         messages: list[dict] = [{"role": "system", "content": instructions}, {"role": "user", "content": question}]
         for _ in range(MAX_TOOL_ROUNDS + 1):
             body = {"model": self.model, "messages": messages, **self.extra_body}
             if self.tools:
                 body["tools"] = [callsign.CHAT_TOOL] + [t.chat() for t in tools or []]
             r = post_json(f"{self.base_url}/chat/completions", body, bearer(self.key), self.timeout)
+            u = r.get("usage") or {}   # chat completions: prompt_tokens / completion_tokens / total_tokens
+            add_usage(usage, u.get("prompt_tokens"), u.get("completion_tokens"), u.get("total_tokens"))
             msg = r["choices"][0]["message"]
             calls = msg.get("tool_calls") or []
             if not calls:
@@ -53,6 +61,7 @@ class OpenAICompatLLM(LLM):
             messages.append({"role": "assistant", "content": msg.get("content") or "", "tool_calls": calls})
             for c in calls:
                 fn = c.get("function", {})
+                used.append(fn.get("name") or "unknown")
                 if fn.get("name") == callsign.TOOL_NAME:
                     res = callsign.run_tool(fn.get("arguments"), self.callook_url)
                     self.log("callsign lookup:", json.dumps(res)[:160])
@@ -73,7 +82,9 @@ class AnthropicLLM(LLM):
         self.timeout, self.callook_url = timeout, callook_url
         self.log = log or (lambda *a: None)
 
-    def chat(self, instructions: str, question: str, tools: list | None = None) -> str:
+    def chat(self, instructions: str, question: str, tools: list | None = None, meter: dict | None = None) -> str:
+        meter = meter if meter is not None else {}
+        used, usage = meter.setdefault("tools", []), meter.setdefault("usage", {})
         extra = list(tools or [])
         messages: list[dict] = [{"role": "user", "content": question}]
         tools = [callsign.ANTHROPIC_TOOL] + [t.anthropic() for t in extra]
@@ -84,6 +95,9 @@ class AnthropicLLM(LLM):
             body = {"model": self.model, "max_tokens": self.max_tokens, "system": instructions,
                     "messages": messages, "tools": tools, **self.extra_body}
             r = post_json(f"{self.base_url}/v1/messages", body, headers, self.timeout)
+            u = r.get("usage") or {}
+            add_usage(usage, u.get("input_tokens"), u.get("output_tokens"))
+            used.extend(["web_search"] * int((u.get("server_tool_use") or {}).get("web_search_requests") or 0))
             content = r.get("content") or []
             if r.get("stop_reason") == "refusal":
                 self.log("the model declined to answer")
@@ -95,6 +109,7 @@ class AnthropicLLM(LLM):
             for b in content:
                 if b.get("type") != "tool_use":
                     continue
+                used.append(b.get("name") or "unknown")
                 if b.get("name") == callsign.TOOL_NAME:
                     res = callsign.run_tool(b.get("input") or {}, self.callook_url)
                     self.log("callsign lookup:", json.dumps(res)[:160])

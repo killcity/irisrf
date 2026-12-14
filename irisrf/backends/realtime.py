@@ -27,7 +27,7 @@ import numpy as np
 
 from .. import callsign, functions
 from ..audio import RATE, resample
-from .base import EMPTY, Answer, AskContext, Backend, Speaker, Transcriber, run_later
+from .base import EMPTY, Answer, AskContext, Backend, Speaker, Transcriber, add_usage, run_later
 
 START_TIMEOUT_S = 8.0
 TOTAL_TIMEOUT_S = 20.0
@@ -116,6 +116,8 @@ class RealtimeBackend(Backend):
         text: list[str] = []
         heard: str | None = None
         names: dict[str, str] = {}     # call_id / item_id -> function name
+        tools: list[str] = []          # the function tools it called (usage meter)
+        usage: dict = {}               # token counts, summed over the responses (when the provider sends them)
         try:
             if ctx.instructions != self.base_instructions:
                 await self._configure(ws, ctx.instructions)
@@ -164,6 +166,7 @@ class RealtimeBackend(Backend):
                         names[item.get("call_id", "")] = names[item.get("id", "")] = item.get("name", "")
                 elif t == "response.function_call_arguments.done":
                     name = e.get("name") or names.get(e.get("call_id", "")) or names.get(e.get("item_id", ""))
+                    tools.append(name or "unknown")
                     extra = functions.find(self.extra_tools, name)
                     if name == callsign.TOOL_NAME:
                         res = await asyncio.get_running_loop().run_in_executor(
@@ -183,13 +186,17 @@ class RealtimeBackend(Backend):
                 elif t == "error":
                     raise RuntimeError(json.dumps(e)[:400])
                 elif t == "response.done":
+                    # OpenAI documents response.usage {input_tokens, output_tokens, total_tokens}; whether xAI sends
+                    # the same object is not documented (not verified): counted only when present.
+                    u = (e.get("response") or {}).get("usage") or {}
+                    add_usage(usage, u.get("input_tokens"), u.get("output_tokens"), u.get("total_tokens"))
                     dones += 1
                     if dones > calls_made:
                         finished, t_done = True, time.time()
         finally:
             await ws.close()
         out = resample(np.concatenate(audio), self.rate, RATE) if audio else EMPTY
-        return Answer(out, "".join(text).strip(), heard or "")
+        return Answer(out, "".join(text).strip(), heard or "", tools, usage)
 
     def speak(self, text: str) -> np.ndarray:
         return self.speaker.speak(text, self.voice)

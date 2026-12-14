@@ -76,8 +76,9 @@ class MockRealtime:
     """
 
     def __init__(self, transcript="hey iris what is ohms law", answer="Voltage equals current times resistance.",
-                 answer_rate=8000, answer_s=1.0, tool_call=None, transcript_after=False):
+                 answer_rate=8000, answer_s=1.0, tool_call=None, transcript_after=False, usage=None):
         self.transcript, self.answer, self.answer_rate, self.answer_s = transcript, answer, answer_rate, answer_s
+        self.usage = usage   # sent in each response.done as response.usage (None: not sent)
         self.tool_call, self.transcript_after = tool_call, transcript_after
         self.sessions: list[dict] = []
         self.received_audio = bytearray()
@@ -119,7 +120,7 @@ class MockRealtime:
                         "type": "function_call", "id": "item1", "call_id": "call1", "name": "lookup_callsign"}}))
                     await ws.send(json.dumps({"type": "response.function_call_arguments.done", "item_id": "item1",
                                               "call_id": "call1", "arguments": self.tool_call}))
-                    await ws.send(json.dumps({"type": "response.done"}))
+                    await ws.send(json.dumps(self._done()))
                     continue
                 n = int(self.answer_rate * self.answer_s)
                 pcm = (np.sin(np.arange(n) * 2 * np.pi * 440 / self.answer_rate) * 8000).astype(np.int16).tobytes()
@@ -128,11 +129,14 @@ class MockRealtime:
                                               "delta": base64.b64encode(pcm[i:i + 4800]).decode()}))
                 for w in self.answer.split(" "):
                     await ws.send(json.dumps({"type": "response.output_audio_transcript.delta", "delta": w + " "}))
-                await ws.send(json.dumps({"type": "response.done"}))
+                await ws.send(json.dumps(self._done()))
                 if self.transcript_after:
                     await asyncio.sleep(0.2)
                     await ws.send(json.dumps({"type": "conversation.item.input_audio_transcription.completed",
                                               "transcript": self.transcript}))
+
+    def _done(self) -> dict:
+        return {"type": "response.done", **({"response": {"usage": self.usage}} if self.usage else {})}
 
     def close(self):
         self.server.close()

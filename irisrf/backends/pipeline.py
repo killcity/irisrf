@@ -40,15 +40,19 @@ class PipelineBackend(Backend):
             timer.daemon = True
             timer.start()
         try:
-            kw = {"tools": self.extra_tools} if self.extra_tools else {}
+            kw: dict = {"tools": self.extra_tools} if self.extra_tools else {}
+            meter: dict = {}
+            if getattr(self.llm, "metered", False):
+                kw["meter"] = meter
             text = self.llm.chat(ctx.instructions, heard, **kw)
+            tools, usage = list(meter.get("tools") or []), dict(meter.get("usage") or {})
             if not text or (ctx.accept_text is not None and not ctx.accept_text(text)):
-                return Answer(EMPTY, text, heard)
+                return Answer(EMPTY, text, heard, tools, usage)
             audio = self.tts.speak(text, self.voice)
         finally:
             if timer is not None:
                 timer.cancel()
-        return Answer(audio, text, heard)
+        return Answer(audio, text, heard, tools, usage)
 
     def speak(self, text: str) -> np.ndarray:
         return self.tts.speak(text, self.voice)
