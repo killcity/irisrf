@@ -115,6 +115,9 @@ textarea,#an_role{width:100%;border-radius:8px;border:1px solid var(--line);back
 <div class="row2"><label><span>OpenAI admin key <span class="v" id="k_openai"></span></span><input class="txt" id="key_openai" type="password" autocomplete="off" placeholder="paste to set; empty keeps it"></label>
 <label><span>Anthropic admin key <span class="v" id="k_anthropic"></span></span><input class="txt" id="key_anthropic" type="password" autocomplete="off" placeholder="paste to set; empty keeps it"></label></div>
 <div class="btns"><button class="btn" id="keys_save">Save keys</button><button class="btn ghost" id="keys_clear">Remove all keys</button></div></div></div>
+<div class="card"><h2>Passkeys</h2><div class="sub2">Sign in with your fingerprint, face or device PIN instead of the password and code. A passkey only works on this site, so it can't be phished.</div>
+<div id="pklist"></div><div class="sub2" id="pknote"></div>
+<div class="btns" id="pkform"><input id="pkname" maxlength="40" placeholder="Name it (e.g. iPhone, MacBook)" aria-label="Passkey name" style="flex:1;min-width:180px;min-height:40px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:transparent;color:inherit;font:inherit"><button class="btn" id="pkadd">Add a passkey</button></div></div>
 <div class="card"><h2>Sign out</h2><div class="sub2">Ends this browser's session. Changing the password or authenticator secret signs everyone out.</div><div class="btns"><a class="btn ghost" href="/logout" style="display:inline-flex;align-items:center;text-decoration:none">Sign out</a></div></div>
 </div></section>
 <section data-tab="log" hidden><div class="card"><h2>Log</h2><div class="log" id="log"></div></div></section>
@@ -222,5 +225,23 @@ for(const k of ["tx_gain","threshold","context_s","rate_max","max_reply_s","anno
 function tab(){const h=(location.hash||"#live").slice(1);const ok=[...document.querySelectorAll("section[data-tab]")].some(s=>s.dataset.tab===h)?h:"live";
  document.querySelectorAll("section[data-tab]").forEach(s=>s.hidden=s.dataset.tab!==ok);document.querySelectorAll(".tabs button").forEach(b=>b.classList.toggle("on",b.dataset.t===ok))}
 document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{location.hash=b.dataset.t});window.addEventListener("hashchange",tab);tab();
+const b64d=s=>{s=s.replace(/-/g,"+").replace(/_/g,"/");while(s.length%4)s+="=";return Uint8Array.from(atob(s),c=>c.charCodeAt(0))};
+const b64e=x=>btoa(String.fromCharCode(...new Uint8Array(x))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+async function pkLoad(){try{const r=await fetch("/api/passkeys");const j=await r.json();const el=$("pklist");
+ if(!j.available){$("pknote").textContent="Passkeys need the page's https address (public_url in the [web] settings).";$("pkform").hidden=true;el.innerHTML="";return}
+ const here=location.origin===j.site&&!!window.PublicKeyCredential;$("pkform").hidden=!here;
+ $("pknote").textContent=here?"":"To add one, open "+j.site+" (browsers allow passkeys only on the site's https address).";
+ el.innerHTML=j.passkeys.length?j.passkeys.map(p=>`<div class="btns" style="align-items:center;justify-content:space-between;margin:6px 0"><span><b>${esc(p.name)}</b> <span class="sub2" style="display:inline">added ${esc(p.added)}${p.last_used?" · last used "+esc(p.last_used):""}</span></span><button class="btn ghost" data-pk="${esc(p.id)}">Remove</button></div>`).join(""):'<div class="sub2">No passkeys yet.</div>';
+ el.querySelectorAll("button[data-pk]").forEach(b=>b.onclick=async()=>{if(!confirm("Remove this passkey? It won't sign in here any more."))return;
+  const r=await fetch("/api/passkeys/remove",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:b.dataset.pk})});toast(r.ok?"Removed":"Couldn't remove",!r.ok);pkLoad()})}catch(e){}}
+$("pkadd").onclick=async()=>{try{let r=await fetch("/api/passkeys/start",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});let j=await r.json();if(!r.ok)throw new Error(j.error);
+ const o=j.options;o.challenge=b64d(o.challenge);o.user.id=b64d(o.user.id);(o.excludeCredentials||[]).forEach(c=>c.id=b64d(c.id));
+ const c=await navigator.credentials.create({publicKey:o});
+ r=await fetch("/api/passkeys/finish",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token:j.token,name:$("pkname").value,
+  credential:{id:c.id,rawId:b64e(c.rawId),type:c.type,response:{clientDataJSON:b64e(c.response.clientDataJSON),attestationObject:b64e(c.response.attestationObject),
+  transports:c.response.getTransports?c.response.getTransports():[]},clientExtensionResults:{}}})});
+ j=await r.json();if(!r.ok)throw new Error(j.error);$("pkname").value="";toast("Passkey added");pkLoad()}
+ catch(e){toast(e&&e.name==="NotAllowedError"?"Cancelled":"Couldn't add the passkey: "+((e&&e.message)||e),true)}};
+pkLoad();
 poll();setInterval(poll,2000);
 </script></body></html>"""

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import time
 import urllib.error
 import urllib.parse
@@ -292,3 +293,124 @@ def test_query_strings_do_not_break_routing(server, cf_keys):
     st, _, body = raw(url + "/?__cf_access_message=logged_out", headers=h)   # where Access lands after sign-in/out
     assert st == 200 and b"<title>IrisRF</title>" in body
     assert raw(url + "/api/state?x=1", headers=h)[0] == 200
+
+
+# ---- passkeys (WebAuthn), with a software authenticator ----------------------------------------------------------
+
+SITE = "https://iris.example.org"
+
+
+class SoftAuthenticator:
+    """A P-256 passkey that makes real WebAuthn responses, the way a phone or a security key would."""
+
+    def __init__(self, rp_id="iris.example.org", origin=SITE):
+        import os as _os
+
+        from cryptography.hazmat.primitives.asymmetric import ec
+        self.key, self.id, self.rp_id, self.origin, self.count = ec.generate_private_key(ec.SECP256R1()), _os.urandom(16), rp_id, origin, 0
+
+    def _client(self, kind, challenge_b64u, origin=None):
+        return json.dumps({"type": kind, "challenge": challenge_b64u, "origin": origin or self.origin,
+                           "crossOrigin": False}).encode()
+
+    def create(self, options, origin=None):
+        import hashlib
+
+        import cbor2
+        n = self.key.public_key().public_numbers()
+        cose = cbor2.dumps({1: 2, 3: -7, -1: 1, -2: n.x.to_bytes(32, "big"), -3: n.y.to_bytes(32, "big")})
+        auth = (hashlib.sha256(self.rp_id.encode()).digest() + bytes([0x45]) + (0).to_bytes(4, "big") + bytes(16)
+                + len(self.id).to_bytes(2, "big") + self.id + cose)
+        att = cbor2.dumps({"fmt": "none", "attStmt": {}, "authData": auth})
+        return {"id": _b64u(self.id), "rawId": _b64u(self.id), "type": "public-key", "clientExtensionResults": {},
+                "response": {"clientDataJSON": _b64u(self._client("webauthn.create", options["challenge"], origin)),
+                             "attestationObject": _b64u(att), "transports": ["internal"]}}
+
+    def get(self, options, origin=None, uv=True):
+        import hashlib
+
+        from cryptography.hazmat.primitives import hashes
+        from cryptography.hazmat.primitives.asymmetric import ec
+        self.count += 1
+        auth = hashlib.sha256(self.rp_id.encode()).digest() + bytes([0x05 if uv else 0x01]) + self.count.to_bytes(4, "big")
+        cd = self._client("webauthn.get", options["challenge"], origin)
+        sig = self.key.sign(auth + hashlib.sha256(cd).digest(), ec.ECDSA(hashes.SHA256()))
+        return {"id": _b64u(self.id), "rawId": _b64u(self.id), "type": "public-key", "clientExtensionResults": {},
+                "response": {"clientDataJSON": _b64u(cd), "authenticatorData": _b64u(auth), "signature": _b64u(sig),
+                             "userHandle": None}}
+
+
+def test_passkeys_register_and_sign_in(tmp_path):
+    pytest.importorskip("webauthn")
+    from irisrf.web.passkeys import Passkeys
+    pk, dev = Passkeys(str(tmp_path / "passkeys.json"), SITE, "admin"), SoftAuthenticator()
+    o = pk.register_options()
+    assert o["options"]["rp"]["id"] == "iris.example.org"
+    got = pk.register(o["token"], dev.create(o["options"]), "Phone")
+    assert got["name"] == "Phone" and pk.count() == 1 and (os.stat(tmp_path / "passkeys.json").st_mode & 0o077) == 0
+    o = pk.register_options()
+    with pytest.raises(ValueError):
+        pk.register("not-a-token", dev.create(o["options"]), "x")              # challenges are server-side only
+
+    o = pk.login_options()
+    assert pk.login(o["token"], dev.get(o["options"])) == "Phone"
+    assert pk.login(o["token"], dev.get(o["options"])) is None                # a challenge works once
+    o = pk.login_options()
+    assert pk.login(o["token"], dev.get(o["options"], origin="https://evil.example.com")) is None   # phishing site
+    o = pk.login_options()
+    assert pk.login(o["token"], dev.get(o["options"], uv=False)) is None     # no fingerprint / PIN
+    o = pk.login_options()
+    assert pk.login(o["token"], SoftAuthenticator().get(o["options"])) is None   # a passkey we don't know
+    o = pk.login_options()
+    bad = dev.get(o["options"])
+    bad["response"]["signature"] = _b64u(b"\x30\x06\x02\x01\x01\x02\x01\x01")
+    assert pk.login(o["token"], bad) is None
+    assert pk.listing()[0]["last_used"] and pk.remove(pk.listing()[0]["id"]) and pk.count() == 0
+    with pytest.raises(ValueError):
+        Passkeys(str(tmp_path / "p.json"), "http://192.168.1.5:8090", "admin")   # passkeys need https
+
+
+class PasskeyApi(TotpApi):
+    def __init__(self, src, store):
+        super().__init__(src)
+        self._pk = store
+
+    def passkeys(self):
+        return self._pk
+
+
+def test_passkey_sign_in_through_the_page(server, tmp_path, monkeypatch):
+    pytest.importorskip("webauthn")
+    monkeypatch.setattr(web.time, "sleep", lambda s: None)
+    from irisrf.web.passkeys import Passkeys
+    store, dev = Passkeys(str(tmp_path / "passkeys.json"), SITE, "admin"), SoftAuthenticator()
+    url = server(PasskeyApi(DemoSource(), store))
+    tunnel = {"Cf-Connecting-IP": "203.0.113.7", "X-Forwarded-Proto": "https", "Sec-Fetch-Site": "same-origin"}
+    assert b"Sign in with a passkey" not in raw(url + "/login", headers=tunnel)[2]      # none yet: no button
+    assert raw(url + "/api/passkeys/start", b"{}", tunnel)[0] == 401                       # adding needs a sign-in
+    assert raw(url + "/login/passkey/start", b"{}", tunnel)[0] == 404
+
+    # signed in with the password and code, add a passkey
+    code = auth.totp(TotpApi.SECRET, int(time.time() // 30))
+    st, h, _ = sign_in(url, code=code, headers=tunnel)
+    assert st == 303
+    cookie = {**tunnel, "Cookie": h["Set-Cookie"].split(";")[0]}
+    j = json.loads(raw(url + "/api/passkeys/start", b"{}", cookie)[2])
+    body = json.dumps({"token": j["token"], "name": "MacBook", "credential": dev.create(j["options"])}).encode()
+    assert raw(url + "/api/passkeys/finish", body, {**cookie, "Content-Type": "application/json"})[0] == 200
+    listed = json.loads(raw(url + "/api/passkeys", headers=cookie)[2])
+    assert listed["available"] and listed["site"] == SITE and listed["passkeys"][0]["name"] == "MacBook"
+
+    # now the sign-in page offers it, and it signs in without the password or code
+    assert b"Sign in with a passkey" in raw(url + "/login", headers=tunnel)[2]
+    j = json.loads(raw(url + "/login/passkey/start", b"{}", tunnel)[2])
+    body = json.dumps({"token": j["token"], "credential": dev.get(j["options"])}).encode()
+    st, h, _ = raw(url + "/login/passkey/finish", body, {**tunnel, "Content-Type": "application/json"})
+    assert st == 200 and "Secure" in h["Set-Cookie"] and "HttpOnly" in h["Set-Cookie"]
+    assert raw(url + "/api/state", headers={**tunnel, "Cookie": h["Set-Cookie"].split(";")[0]})[0] == 200
+    # a forged one counts as a failed sign-in
+    j = json.loads(raw(url + "/login/passkey/start", b"{}", tunnel)[2])
+    body = json.dumps({"token": j["token"], "credential": SoftAuthenticator().get(j["options"])}).encode()
+    assert raw(url + "/login/passkey/finish", body, {**tunnel, "Content-Type": "application/json"})[0] == 401
+    # a cross-site page can't start one
+    assert raw(url + "/login/passkey/start", b"{}", {**tunnel, "Sec-Fetch-Site": "cross-site"})[0] == 403

@@ -3,7 +3,7 @@
 #   docker build -f docker/Dockerfile --build-arg EXTRAS=wake,realtime,whisper -t irisrf:whisper .
 FROM python:3.13-slim
 
-ARG EXTRAS=wake,realtime,access
+ARG EXTRAS=wake,realtime,access,passkey
 ENV PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \

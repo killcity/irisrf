@@ -51,6 +51,7 @@ def start(api: Api, bind: str, port: int, user: str) -> ThreadingHTTPServer:
     limiter, totp = auth.Limiter(), auth.TotpChecker()
     note = getattr(api, "log", None) or (lambda *a: None)
     access = opt("access")
+    passkeys = opt("passkeys")
     seen: dict[str, float] = {}   # Access users: log each one at most once an hour
 
     def _seen(email: str, ip: str) -> None:
@@ -149,8 +150,65 @@ def start(api: Api, bind: str, port: int, user: str) -> ThreadingHTTPServer:
             self.wfile.write(b)
 
         def _login_page(self, code: int = 200, error: str = "", name: str = "") -> None:
-            self._send(code, login_page(error, bool(opt("totp_secret")), name),
+            pk = passkeys is not None and passkeys.count() > 0
+            self._send(code, login_page(error, bool(opt("totp_secret")), name, passkey=pk),
                        "text/html; charset=utf-8", {"Content-Security-Policy": LOGIN_CSP})
+
+        def _json_body(self, limit: int = 20000) -> dict:
+            n = int(self.headers.get("Content-Length", "0") or 0)
+            d = json.loads(self.rfile.read(min(n, limit)) or b"{}")
+            if not isinstance(d, dict):
+                raise ValueError("expected a JSON object")
+            return d
+
+        def _session_cookie(self, name: str) -> str:
+            ck = (f"{COOKIE}={sessions.make(name, binding(api.password() or ''))}; Path=/; HttpOnly; SameSite=Strict; "
+                  f"Max-Age={auth.SESSION_S}")
+            return ck + ("; Secure" if self._https() else "")
+
+        def _passkey_login(self) -> None:
+            """/login/passkey/start and /finish: a passkey stands in for the password and the code."""
+            ip = self._ip()
+            if passkeys is None or not passkeys.count():
+                return self._send(404, json.dumps({"error": "no passkeys"}))
+            wait = limiter.blocked(ip)
+            if wait:
+                return self._send(429, json.dumps({"error": f"Too many tries. Try again in {int(wait // 60) + 1} minutes."}))
+            try:
+                body = self._json_body() if self.path.endswith("/finish") else {}
+            except ValueError:
+                return self._send(400, json.dumps({"error": "bad request"}))
+            if self.path.endswith("/start"):
+                return self._send(200, json.dumps(passkeys.login_options()))
+            key = passkeys.login(str(body.get("token", "")), body.get("credential"))
+            if not key:
+                limiter.fail(ip)
+                note(f"web passkey sign-in FAILED from {ip}")
+                time.sleep(1.0)
+                return self._send(401, json.dumps({"error": "That passkey didn't work."}))
+            limiter.ok(ip)
+            note(f"web sign-in: {user} with passkey {key!r} from {ip}")
+            self._send(200, json.dumps({"ok": True}), headers={"Set-Cookie": self._session_cookie(user)})
+
+        def _passkey_admin(self, name: str) -> None:
+            if passkeys is None:
+                return self._send(404, json.dumps({"error": "passkeys need [web] public_url (https)"}))
+            try:
+                body = self._json_body()
+                if self.path == "/api/passkeys/start":
+                    return self._send(200, json.dumps(passkeys.register_options()))
+                if self.path == "/api/passkeys/finish":
+                    got = passkeys.register(str(body.get("token", "")), body.get("credential") or {}, body.get("name", ""))
+                    note(f"web: passkey {got['name']!r} added by {name} from {self._ip()}")
+                    return self._send(200, json.dumps(got))
+                if self.path == "/api/passkeys/remove":
+                    ok = passkeys.remove(str(body.get("id", "")))
+                    if ok:
+                        note(f"web: a passkey was removed by {name} from {self._ip()}")
+                    return self._send(200 if ok else 404, json.dumps({"ok": ok}))
+            except Exception as e:
+                return self._send(400, json.dumps({"error": str(e)[:200] or "that didn't work"}))
+            self._send(404, "not found", "text/plain")
 
         def _login(self) -> None:
             ip = self._ip()
@@ -173,10 +231,7 @@ def start(api: Api, bind: str, port: int, user: str) -> ThreadingHTTPServer:
                                         + (" and code." if secret else "."), name)
             limiter.ok(ip)
             note(f"web sign-in: {name} from {ip}")
-            ck = f"{COOKIE}={sessions.make(name, binding(real))}; Path=/; HttpOnly; SameSite=Strict; Max-Age={auth.SESSION_S}"
-            if self._https():
-                ck += "; Secure"
-            self._redirect("/", ck)
+            self._redirect("/", self._session_cookie(name))
 
         def _route(self) -> None:
             """Match on the path alone: Cloudflare Access adds query strings (/?__cf_access_message=logged_out)."""
@@ -202,6 +257,11 @@ def start(api: Api, bind: str, port: int, user: str) -> ThreadingHTTPServer:
                 return
             if self.path in ("/", "/index.html"):
                 return self._send(200, PAGE, "text/html; charset=utf-8")
+            if self.path == "/api/passkeys":
+                ok = self._who()[1] == "admin" and passkeys is not None
+                return self._send(200, json.dumps({"available": passkeys is not None,
+                                                   "site": passkeys.origin if passkeys else None,
+                                                   "passkeys": passkeys.listing() if ok else []}))
             if self.path == "/api/state":
                 name, role = self._who()
                 return self._send(200, json.dumps({**api.state(), "you": {"name": name, "role": role}}))
@@ -220,13 +280,17 @@ def start(api: Api, bind: str, port: int, user: str) -> ThreadingHTTPServer:
             self._route()
             if not self._same_origin():
                 return self._send(403, json.dumps({"error": "cross-site request"}))
-            if self.path == "/login":
+            if self.path in ("/login", "/login/passkey/start", "/login/passkey/finish"):
                 if access is not None and self._proxied():
                     return self._send(403, json.dumps({"error": "sign in through Cloudflare Access"}))
-                return self._login()
+                return self._login() if self.path == "/login" else self._passkey_login()
             if not self._auth():
                 return
             name, role = self._who()
+            if self.path.startswith("/api/passkeys/"):
+                if role != "admin":
+                    return self._send(403, json.dumps({"error": "only an admin can change passkeys"}))
+                return self._passkey_admin(name)
             if self.path == "/api/announce_now":
                 if role != "admin":
                     return self._send(403, json.dumps({"error": "your login can only switch it on or off"}))
@@ -283,10 +347,20 @@ class EngineApi:
 
     def access(self):
         w = self.engine.cfg.web
-        if not (w.access_team_domain and w.access_aud and w.access_users):
+        if not (w.access_sso and w.access_team_domain and w.access_aud and w.access_users):
             return None
         from .access import AccessVerifier
         return AccessVerifier(w.access_team_domain, w.access_aud, dict(w.access_users))
+
+    def passkeys(self):
+        w = self.engine.cfg.web
+        if not (w.passkeys and w.public_url):
+            return None
+        from .passkeys import Passkeys, available
+        if not available():
+            self.engine.log("passkeys: the webauthn package isn't installed (pip install irisrf[passkey])")
+            return None
+        return Passkeys(self.engine.cfg.data("passkeys.json"), w.public_url, w.user)
 
     def basic_auth(self) -> bool:
         return bool(self.engine.cfg.web.basic_auth)

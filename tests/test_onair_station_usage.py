@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import stat
+import threading
 import time
 
 import numpy as np
@@ -334,10 +335,14 @@ def test_provider_failure_is_shown_not_fatal(tmp_path):
     ks.set("openai", "sk-admin-" + "x" * 30)
     ks.set("xai", KEY)
 
+    answer = threading.Event()
+
     def get(url, headers):
+        answer.wait(5)                                           # the providers answer only once the test lets them
         raise HttpError(401, f"bad key {KEY}")                   # even if a provider echoes the key back
     m = usage.ProviderMeter(ks, get=get)
     assert [p["pending"] for p in m.state()] == [True, True]   # fetched in the background, never waited on
+    answer.set()
     for _ in range(100):
         st = m.state()
         if not any(p.get("pending") for p in st):

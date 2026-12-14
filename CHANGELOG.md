@@ -5,6 +5,20 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.13] - 2026-12-14
+
+### Added
+- Passkeys: add one under Settings (over the page's https address, `[web] public_url`), then sign in with your
+  fingerprint, face or device PIN instead of the password and code. Verified with py_webauthn; user verification
+  required; single-use, server-side challenges; failed attempts count toward the lockout.
+
+### Changed
+- Cloudflare Access single sign-on is now an option (`[web] access_sso`, off by default): through the tunnel the
+  page shows its own sign-in page (password and code, or a passkey) unless it's switched on.
+
+### Fixed
+- A usage-meter test no longer depends on timing.
+
 ## [0.1.12] - 2026-12-14
 
 ### Fixed

@@ -40,7 +40,11 @@ password_env = "IRISRF_WEB_PASSWORD"
 password_file = "/run/secrets/web_password"
 # basic_auth = false                    # HTTP Basic auth for scripts (direct connections only, never with TOTP)
 # totp_file = "/run/secrets/web_totp"   # authenticator code at sign-in: make it with `irisrf totp secrets/web_totp`
-# Single sign-on through Cloudflare Access (tunnel only; see SECURITY.md). Needs the "access" extra (in the image).
+# public_url = "https://iris.example.org"   # the page's https address (e.g. a Cloudflare Tunnel): enables passkeys
+# passkeys = true                        # offer passkey sign-in once public_url is set (the "passkey" extra, in the image)
+# Single sign-on through Cloudflare Access instead of the sign-in page (tunnel only; see SECURITY.md). Off by default;
+# switch it on with access_sso = true, and set the Access application's policy to allow your users.
+# access_sso = false
 # access_team_domain = "yourteam.cloudflareaccess.com"
 # access_aud = "the Access application's AUD tag"
 # [web.access_users]                     # email = "admin" (everything) or "operator" (on/off switch only)

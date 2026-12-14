@@ -32,7 +32,14 @@ repository) rather than in a public issue. We will reply as soon as we can.
   (WireGuard, Tailscale) or a tunnel with TLS (Cloudflare Tunnel) **and** an access layer in front of it
   (Cloudflare Access, with only your operators' accounts allowed), plus TOTP. The page can transmit (self-introduction)
   and switch the assistant off: give access only to people you trust as control operators.
-- **Single sign-on through Cloudflare Access** (`[web] access_team_domain`, `access_aud`, `access_users`): every request
+- **Passkeys** (`[web] public_url`, the page's https address): signed in, add one under Settings; afterwards the
+  sign-in page offers "Sign in with a passkey", which stands in for the password and the code. User verification
+  (fingerprint, face or PIN) is required, the challenge is random, server-side, single-use and expires in five
+  minutes, and the browser only releases the passkey on the exact site it was made for, so it can't be phished.
+  Verified with the py_webauthn library. Failed passkey sign-ins count toward the same lockout. Browsers allow
+  passkeys only over HTTPS: on a plain-HTTP LAN address use the password and code.
+- **Single sign-on through Cloudflare Access** (optional, off by default: `[web] access_sso = true` plus
+  `access_team_domain`, `access_aud`, `access_users`): every request
   that came through the tunnel must carry Access's signed token (`Cf-Access-Jwt-Assertion`). IrisRF checks its RS256
   signature against your team's published keys, the application's AUD tag, the issuer and the expiry, then looks the
   email up in `access_users`. No valid token, or an email not on the list: nothing, not even the sign-in page (the

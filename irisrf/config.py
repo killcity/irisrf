@@ -60,7 +60,11 @@ class Web:
     totp_env: str = "IRISRF_WEB_TOTP"      # authenticator (TOTP) secret: sign-in then also asks for the code
     totp_file: str = ""                    # make one with `irisrf totp`
     basic_auth: bool = False               # also accept HTTP Basic auth (scripts; direct connections, no TOTP only)
-    # single sign-on through Cloudflare Access (see web/access.py and SECURITY.md); all three or none
+    public_url: str = ""                   # the page's https address (e.g. a Cloudflare Tunnel's): needed for passkeys
+    passkeys: bool = True                  # offer passkey sign-in (when public_url is set; webauthn installed)
+    # single sign-on through Cloudflare Access (see web/access.py and SECURITY.md): on with access_sso = true and all
+    # three values; off, the tunnel shows IrisRF's own sign-in page
+    access_sso: bool = False
     access_team_domain: str = ""           # e.g. "yourteam.cloudflareaccess.com"
     access_aud: str = ""                   # the Access application's AUD tag
     access_users: dict = field(default_factory=dict)   # email -> "admin" | "operator"
