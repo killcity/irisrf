@@ -203,3 +203,16 @@ def test_callsign_lookup_only_when_someone_asks(monkeypatch):
     # still not: the caller's own ID before her name
     assert callsign.run_tool({"callsign": "WX1D"}, heard="WX1D. Hey Iris, what time is it?") == callsign.NOT_ASKED
     assert len(looked) == 10
+
+
+def test_called_check_hears_the_name_through_accents():
+    c = safety.called_regex(["iris", "irus", "irys", "iras"])
+    for s in ("Hey, I was, tell Alan what the wake word is",     # 12-14 18:09 on the air
+              "Hey Irish, what time is it", "hey Eris what's the weather", "Hey Aris, how are you",
+              "Hey eye ris, what's up", "hey iwis what time", "OK Iris, thanks", "Hey Iris, the net?"):
+        assert c.search(s), s
+    for s in ("I was thinking about lunch", "so I was going to say hey", "she became Iris somehow",
+              "hey I said that already", "hey Bruce, how are you", "hey is that right", "hey, I want to say"):
+        assert not c.search(s), s
+    assert safety.sound_key("Iris") == safety.sound_key("I was") == "VRVS"
+    assert not safety.CalledCheck(["iris"], fuzzy=False).search("Hey Irish, what time is it")

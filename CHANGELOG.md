@@ -5,6 +5,14 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.19] - 2026-12-14
+
+### Fixed
+- The name check that confirms a wake word now also accepts the name as speech-to-text spells it with an accent or
+  a fast "Hey Iris": the word or two after "hey/hi/ok" that sound like one of the names ("Hey, I was", "Hey Irish",
+  "Hey Eris"...), not only the exact spellings in `aliases`. It still needs the wake word and the "hey" first: just
+  mentioning the name doesn't count.
+
 ## [0.1.18] - 2026-12-14
 
 ### Added

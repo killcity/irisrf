@@ -33,20 +33,61 @@ SKIP = re.compile(r"\W*skip\W*", re.I)
 WAKE_PREFIXES = ("hey", "hi", "okay", "ok")
 
 
-def called_regex(aliases: list[str], prefixes: tuple[str, ...] = WAKE_PREFIXES) -> re.Pattern:
-    """Matches the wake PHRASE ("Hey Iris": a prefix, then the name as speech-to-text may spell it) — the CALLED check.
-    Just mentioning the name in conversation must not count, so the prefix is required.
+def sound_key(word: str) -> str:
+    """A rough sound pattern of a word, for names as speech-to-text spells them across accents: vowel runs (and y)
+    become V, r/w/l become R, s/z/sh/ce become S, k/c/q/ck/g... stay as one K; a leading h is dropped.
+    "iris", "irish", "eris", "aris", "eyeris", "iwis" and "iwas" ("I was") all give "VRVS"."""
+    w = re.sub(r"[^a-z]", "", word.lower())
+    w = re.sub(r"^h(?=[aeiouy])", "", w)
+    w = re.sub(r"(sh|ss|ce|se$|s|z)+", "S", w)
+    w = re.sub(r"(ck|c|k|q)+", "K", w)
+    w = re.sub(r"[wrl]+", "R", w)
+    w = re.sub(r"[aeiouy]+", "V", w)
+    w = re.sub(r"(.)\1+", r"\1", w)
+    return w
+
+
+class CalledCheck:
+    """The CALLED check: the wake PHRASE in the transcript ("Hey Iris": a prefix, then the name). Exact spellings
+    from the aliases, or (fuzzy) the next word or two after the prefix sounding like one of them: speech-to-text
+    writes accented "Iris" as "Irish", "Eris", "Aris", "I was"... Just mentioning the name must not count, so
+    the prefix is required either way.
 
     Nothing is transmitted unless this matches the transcript of the transmission: the on-device wake model alone has
     scored 0.99 on unrelated speech, so the transcript is the confirmation. The whole transcript is searched, not
     just its start: people say other things before calling the assistant.
     """
-    words = sorted({a.strip().lower() for a in aliases if a.strip()}, key=len, reverse=True)
-    if not words:
-        raise ValueError("assistant.aliases is empty")
-    alt = "|".join(re.escape(w) for w in words)
-    pre = "|".join(re.escape(p) for p in prefixes)
-    return re.compile(rf"\b(?:{pre})\W{{0,3}}(?:{alt})\b", re.I)
+
+    def __init__(self, aliases: list[str], prefixes: tuple[str, ...] = WAKE_PREFIXES, fuzzy: bool = True):
+        words = sorted({a.strip().lower() for a in aliases if a.strip()}, key=len, reverse=True)
+        if not words:
+            raise ValueError("assistant.aliases is empty")
+        alt = "|".join(re.escape(w) for w in words)
+        pre = "|".join(re.escape(p) for p in prefixes)
+        self.exact = re.compile(rf"\b(?:{pre})\W{{0,3}}(?:{alt})\b", re.I)
+        self.pattern = self.exact.pattern
+        self.prefixes = {p.lower() for p in prefixes}
+        # only names with a distinctive pattern (3+ sounds) are matched by sound
+        self.keys = {k for k in (sound_key(w) for w in words) if len(k) >= 3} if fuzzy else set()
+
+    def search(self, text: str):
+        m = self.exact.search(text or "")
+        if m or not self.keys:
+            return m
+        toks = re.findall(r"[A-Za-z']+", text or "")
+        for i, t in enumerate(toks[:-1]):
+            if t.lower() not in self.prefixes:
+                continue
+            nxt = toks[i + 1]
+            cands = [nxt] + ([nxt + toks[i + 2]] if i + 2 < len(toks) and len(nxt) <= 3 else [])
+            for c in cands:
+                if sound_key(c) in self.keys:
+                    return f"{t} {c}"
+        return None
+
+
+def called_regex(aliases: list[str], prefixes: tuple[str, ...] = WAKE_PREFIXES) -> CalledCheck:
+    return CalledCheck(aliases, prefixes)
 
 
 def _names(aliases: list[str]) -> str:
