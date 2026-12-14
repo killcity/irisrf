@@ -4,7 +4,7 @@
 #   docker compose up -d
 services:
   irisrf:
-    image: ghcr.io/OWNER/irisrf:latest      # or: build: { context: ., dockerfile: docker/Dockerfile }
+    image: ghcr.io/killcity/irisrf:latest      # or: build: { context: ., dockerfile: docker/Dockerfile }
     container_name: irisrf
     restart: unless-stopped
     network_mode: host                      # the Asterisk manager interface listens on 127.0.0.1:5038

@@ -36,7 +36,10 @@ dev = ["pytest>=8", "ruff>=0.5", "websockets>=12"]
 irisrf = "irisrf.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/OWNER/irisrf"
+Homepage = "https://github.com/killcity/irisrf"
+Source = "https://github.com/killcity/irisrf"
+Issues = "https://github.com/killcity/irisrf/issues"
+Changelog = "https://github.com/killcity/irisrf/blob/main/CHANGELOG.md"
 
 [tool.setuptools.packages.find]
 include = ["irisrf*"]

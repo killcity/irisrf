@@ -10,6 +10,11 @@
 (ASL3 / app_rpt) node. Call it on the air ("Hey Iris, what's the weather tonight?") and it answers on the
 frequency, followed by your station ID.
 
+<p align="center"><a href="https://github.com/killcity/irisrf">github.com/killcity/irisrf</a> · Apache-2.0 ·
+<a href="#proper-use">Proper use</a> · <a href="docs/PRIVACY.md">Privacy</a></p>
+
+<!-- Demo video: add the link here when it is public, e.g. [Watch the demo](https://youtu.be/...) -->
+
 IrisRF is a hobby project. It is not affiliated with or endorsed by AllStarLink, xAI, OpenAI, Anthropic, Google or
 any other company named here. "Grok" is a trademark of xAI; IrisRF can use xAI's API, but the project is not
 an xAI product.
@@ -41,10 +46,19 @@ an xAI product.
   "repeat after me", jailbreaks, web addresses, phone numbers), rate limit with a spoken notice, maximum answer
   length cut at a pause, station ID after every answer. See [docs/PART97.md](docs/PART97.md).
 - US callsign lookup (FCC data via callook.info), cut down in code to name, class, town, state and expiry.
-- Follow-up questions within 5 minutes share context; optional conversation mode; sleep and goodbye words.
+- Follow-up questions within 5 minutes share context; optional conversation mode (ends with "Goodbye, Iris");
+  "Iris, go to sleep" ends it silently.
+- **Repeater stats on the air**: "Hey Iris, when is the repeater busiest?", "what do people ask you about?";
+  naming the most-heard callsigns is opt-in (`[stats] say_callsigns`).
+- **Self-introductions** on a schedule you set (days, time windows, only when the frequency has been quiet), with
+  your own greeting; or play one now from the web page (it still waits for a quiet moment).
+- **Several wake words** side by side, each with its own threshold, and a **rename** mode: the old name keeps
+  working for a while and callers get a one-line reminder of the new one.
+- Optional, private **captures** (off by default): demo exchanges, and real wake word calls from the air, labelled
+  automatically (wake, missed, false wake, near miss) for training a better model for your station.
 - A password-protected web page: live status and on/off switch, recent questions with playback, frequency
   activity, response times, wake-score histogram, topics, outcomes, false triggers, callsigns heard (private),
-  chirp sound picker and live settings.
+  chirp sound picker, announcements schedule and live settings.
 - Docker image for linux/arm64 (Raspberry Pi) and linux/amd64.
 
 ## Screenshots
@@ -59,6 +73,25 @@ The web page, on a phone and on a desktop (made-up data from `irisrf demo`):
 </p>
 
 <p align="center"><img src="docs/images/screenshots/desktop-stats-dark.png" alt="Stats on a desktop" width="90%"></p>
+
+## Proper use
+
+IrisRF puts an AI model's words on the air under **your** callsign. Before you switch it on:
+
+- **You are the control operator** (§97.7, §97.103): be able to hear the frequency and stop it at once (web page
+  switch, an `OFF` file in the data directory, or stopping the container). Don't leave it answering unattended;
+  automatic control is narrow (§97.109(d)).
+- **Get the trustee's OK** before you put it on a repeater you don't own, and follow that repeater's rules.
+- **Identify**: IrisRF sends your callsign (voice or CW) after every answer; keep the node's own ID if the node
+  transmits anything else.
+- **No music, no business, no codes, nothing obscene or indecent** (§97.113): the instructions and the code
+  filters back you up, but you are still responsible for what goes out.
+- **Tell people it's automated.** Self-introductions do this; some providers' terms require that listeners know a
+  voice is AI-generated.
+- **Respect privacy**: captures are off by default; read [docs/PRIVACY.md](docs/PRIVACY.md) before turning them on,
+  sharing a recording, or naming callsigns on the air.
+
+Details: [docs/PART97.md](docs/PART97.md). It is not legal advice, and other countries have different rules.
 
 ## Try the web page (no radio, no keys)
 
@@ -188,6 +221,7 @@ wake check ~0.5 s, cloud answer ~2.5 s. For local models use a separate PC or Ma
 [Backends](docs/BACKENDS.md) ·
 [Hardware](docs/HARDWARE.md) ·
 [Training a wake word](docs/WAKEWORD.md) ·
+[Privacy](docs/PRIVACY.md) ·
 [Roadmap](docs/ROADMAP.md) ·
 [Security](SECURITY.md) ·
 [Contributing](CONTRIBUTING.md) ·
@@ -196,5 +230,13 @@ wake check ~0.5 s, cloud answer ~2.5 s. For local models use a separate PC or Ma
 
 ## License
 
-Apache License 2.0: see [LICENSE](LICENSE) and [NOTICE](NOTICE). Third-party components keep their own licenses:
-see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+IrisRF's code, docs, sounds and artwork are licensed under the **Apache License 2.0**: see [LICENSE](LICENSE) and
+[NOTICE](NOTICE) (the logo's wordmark uses outlines of the Inter typeface, SIL OFL 1.1).
+
+- Third-party components keep their own licenses: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+- What IrisRF ships, downloads or talks to, and why each is compatible: [docs/LICENSE-AUDIT.md](docs/LICENSE-AUDIT.md).
+- **No wake word model is included.** openWakeWord's pretrained models are CC BY-NC-SA 4.0 and are never
+  downloaded; train your own ([docs/WAKEWORD.md](docs/WAKEWORD.md)) and check the licenses of the voices and
+  datasets you train with. Piper (GPL-3.0) is run as a separate program, never bundled.
+- The AI services you connect are used under your own account and their terms.
+- Contributions are accepted under the same license (Apache-2.0, section 5): see [CONTRIBUTING.md](CONTRIBUTING.md).

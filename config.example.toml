@@ -42,6 +42,11 @@ threshold = 0.5                       # low is OK: nothing transmits unless the 
 phrase = "Hey Iris"
 window_s = 12
 ncpu = 2
+# More than one wake word (e.g. while renaming the assistant): list every model with its own threshold, and every
+# phrase people may say (the last one is the one it introduces itself with). These replace model/phrase above.
+#models = ["/models/hey_oldname.onnx", "/models/hey_iris.onnx"]
+#thresholds = [0.2, 0.5]
+#phrases = ["Hey Oldname", "Hey Iris"]
 
 [assistant]
 name = "Iris"
@@ -49,6 +54,9 @@ aliases = ["iris", "irus", "irys", "iras"]   # spellings speech-to-text uses for
 instructions_file = ""                 # replace the built-in instructions (irisrf/prompt.py)
 extra_instructions = ""
 web_search = true                      # used where the backend has it (xAI realtime, Anthropic)
+role = ""                              # what people also call it on your frequency, e.g. "the club's helper"
+former_name = ""                       # after a rename: still answers "Hey <former_name>" and reminds the caller
+former_aliases = []                    # spellings of the old name (default: former_name)
 
 [limits]
 max_reply_s = 45
@@ -65,6 +73,26 @@ hold_max_s = 20
 enabled = true
 sound = "chirp"                        # chirp, morse_r, quindar, scifi, robot, sweep, cyberpunk, bell, bell_rise,
                                        # bell_trio, bell_soft, bell_alert
+
+[announce]                             # self-introductions; all of this can also be changed on the web page
+enabled = false
+every_min = 120
+quiet_min = 15                         # only after nothing was heard for this many minutes
+windows = [["08:00", "21:00"]]         # local times; a window may run past midnight (["22:00", "02:00"])
+days = [0, 1, 2, 3, 4, 5, 6]           # Monday = 0
+greeting = ""                          # opens the introduction, e.g. "Welcome to the Anytown repeater!"
+chime = true                           # the acknowledgement sound first
+
+[capture]                              # private recordings of OTHER OPERATORS' voices: read docs/PRIVACY.md first
+demo = false                           # each answered exchange (question + answer audio) in <data_dir>/demo
+wake = false                           # wake word calls and near misses in <data_dir>/wakecap (training data)
+wake_near = 0.2
+wake_max_s = 30
+wake_keep = 5000                       # clips per label; the oldest go first
+
+[stats]                                # the repeater_stats tool ("when is the repeater busiest?")
+tool = true
+say_callsigns = false                  # true: it may name the most-heard callsigns on the air
 
 [tracker]                              # callsign statistics + the transcript rescue (STT of every transmission)
 enabled = true

@@ -5,6 +5,25 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- `repeater_stats` tool for every backend: busiest hours and days (only with enough history), airtime, stations
+  heard, topics of the questions asked of the assistant; most-heard callsigns only with `[stats] say_callsigns`.
+- Self-introductions (`[announce]`): how often, quiet time, days and time windows (may run past midnight),
+  greeting and role text, chime first; an Announcements tab on the web page with "play now" (waits for a quiet
+  moment).
+- Several wake word models side by side (`[wake] models`, `thresholds`, `phrases`), scores scaled to one
+  sensitivity setting; rename mode (`[assistant] former_name`): the old name still works and callers get a reminder.
+- Private captures, off by default (`[capture]`): demo exchanges, and wake word calls from the air labelled
+  wake / missed / false_wake / near_miss / unverified for training; switches on the web page.
+- Extra function tools for backends (`irisrf/functions.py`), next to the callsign lookup.
+- docs/PRIVACY.md; README sections on proper use and licensing; repository URLs.
+- Wake word training tools: hard-negative mining, RNN and deeper heads, positives at a transmission start and in
+  heavy hiss, hand-picked near misses.
+
+### Changed
+- Goodbye and sleep words must name the assistant ("Goodbye, Iris", "Iris, go to sleep"): a "thanks" to another
+  ham no longer ends conversation mode.
+
 ## [0.1.0] - unreleased
 
 First public version, refactored from a private single-station prototype.

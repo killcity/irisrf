@@ -31,3 +31,7 @@ dist/
 venv/
 .pytest_cache/
 .ruff_cache/
+# private captures (other operators' voices: docs/PRIVACY.md)
+wakecap/
+demo/
+*.wav.tmp
