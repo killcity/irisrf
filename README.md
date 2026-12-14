@@ -13,9 +13,8 @@ frequency, followed by your station ID.
 <p align="center"><a href="https://github.com/killcity/irisrf">github.com/killcity/irisrf</a> · Apache-2.0 ·
 <a href="#proper-use">Proper use</a> · <a href="docs/PRIVACY.md">Privacy</a></p>
 
-<!-- Demo video: when it is public, replace VIDEO_URL and uncomment:
-<p align="center"><a href="VIDEO_URL"><img src="docs/images/irisrf-video-thumb-1280x720.jpg" alt="Watch the IrisRF demo" width="480"></a></p>
--->
+<p align="center"><a href="https://youtu.be/quSt6EN5YAM"><img src="docs/images/irisrf-video-thumb-1280x720.jpg" alt="Watch the IrisRF demo on YouTube: a real exchange with Iris on the air" width="640"></a><br>
+<a href="https://youtu.be/quSt6EN5YAM">▶ Watch the demo on YouTube</a>: a real exchange with Iris on the air</p>
 
 IrisRF is a hobby project. It is not affiliated with or endorsed by AllStarLink, xAI, OpenAI, Anthropic, Google or
 any other company named here. "Grok" is a trademark of xAI; IrisRF can use xAI's API, but the project is not
