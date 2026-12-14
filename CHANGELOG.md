@@ -5,6 +5,14 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.14] - 2026-12-14
+
+### Added
+- Invite more people: Settings > Users makes a one-time link (24 hours) for an operator (on/off switch only) or an
+  admin. The person picks their user name and password, scans a QR code into their authenticator app, types one
+  code, and can add a passkey. Each person signs in as themselves; removing them signs them out at once.
+- An Account tab for everyone: who you're signed in as, your own passkeys, and Sign out.
+
 ## [0.1.13] - 2026-12-14
 
 ### Added

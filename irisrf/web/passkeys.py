@@ -70,17 +70,30 @@ class Passkeys:
     def count(self) -> int:
         return len(self._load())
 
-    def listing(self) -> list[dict]:
-        return [{k: p.get(k) for k in ("id", "name", "added", "last_used")} for p in self._load()]
+    def _owner(self, p: dict) -> str:
+        return p.get("user") or self.user          # passkeys from before there were more users: the admin's
 
-    def remove(self, cred_id: str) -> bool:
+    def listing(self, user: str | None = None) -> list[dict]:
+        return [{k: p.get(k) for k in ("id", "name", "added", "last_used")} | {"user": self._owner(p)}
+                for p in self._load() if user is None or self._owner(p) == user]
+
+    def remove(self, cred_id: str, user: str | None = None) -> bool:
+        """Remove one passkey (only that user's when ``user`` is given)."""
         with self._lock:
             keys = self._load()
-            left = [p for p in keys if p["id"] != cred_id]
+            left = [p for p in keys if not (p["id"] == cred_id and (user is None or self._owner(p) == user))]
             if len(left) == len(keys):
                 return False
             self._save(left)
             return True
+
+    def remove_user(self, user: str) -> int:
+        with self._lock:
+            keys = self._load()
+            left = [p for p in keys if self._owner(p) != user]
+            if len(left) != len(keys):
+                self._save(left)
+            return len(keys) - len(left)
 
     # ---- challenges
     def _challenge(self, kind: str) -> tuple[str, bytes]:
@@ -102,7 +115,7 @@ class Passkeys:
         return got[1]
 
     # ---- adding a passkey (signed in already)
-    def register_options(self) -> dict:
+    def register_options(self, user: str | None = None) -> dict:
         from webauthn import generate_registration_options, options_to_json
         from webauthn.helpers.structs import (
             AuthenticatorSelectionCriteria,
@@ -110,24 +123,27 @@ class Passkeys:
             ResidentKeyRequirement,
             UserVerificationRequirement,
         )
-        token, ch = self._challenge("register")
+        user = user or self.user
+        token, ch = self._challenge("register:" + user)
         opts = generate_registration_options(
-            rp_id=self.rp_id, rp_name=self.name, user_name=self.user, user_id=self.user.encode(),
-            challenge=ch, exclude_credentials=[PublicKeyCredentialDescriptor(id=unb64u(p["id"])) for p in self._load()],
+            rp_id=self.rp_id, rp_name=self.name, user_name=user, user_id=user.encode(), challenge=ch,
+            exclude_credentials=[PublicKeyCredentialDescriptor(id=unb64u(p["id"])) for p in self._load()
+                                 if self._owner(p) == user],
             authenticator_selection=AuthenticatorSelectionCriteria(
                 resident_key=ResidentKeyRequirement.REQUIRED, user_verification=UserVerificationRequirement.REQUIRED))
         return {"token": token, "options": json.loads(options_to_json(opts))}
 
-    def register(self, token: str, credential: dict, name: str) -> dict:
+    def register(self, token: str, credential: dict, name: str, user: str | None = None) -> dict:
         from webauthn import verify_registration_response
-        ch = self._take(token, "register")
+        user = user or self.user
+        ch = self._take(token, "register:" + user)        # a challenge made for one user can't add to another
         if ch is None:
             raise ValueError("that took too long: try again")
         v = verify_registration_response(credential=credential, expected_challenge=ch, expected_rp_id=self.rp_id,
                                          expected_origin=self.origin, require_user_verification=True)
         entry = {"id": b64u(v.credential_id), "key": b64u(v.credential_public_key), "count": v.sign_count,
                  "name": (str(name).strip() or "Passkey")[:40], "added": time.strftime("%Y-%m-%d %H:%M"),
-                 "last_used": None}
+                 "last_used": None, "user": user}
         with self._lock:
             keys = self._load()
             if len(keys) >= MAX_PASSKEYS:
@@ -146,8 +162,8 @@ class Passkeys:
             allow_credentials=[PublicKeyCredentialDescriptor(id=unb64u(p["id"])) for p in self._load()])
         return {"token": token, "options": json.loads(options_to_json(opts))}
 
-    def login(self, token: str, credential: dict) -> str | None:
-        """The passkey's name when the sign-in is good, else None (never raises for a bad attempt)."""
+    def login(self, token: str, credential: dict) -> tuple[str, str] | None:
+        """(user, passkey name) when the sign-in is good, else None (never raises for a bad attempt)."""
         from webauthn import verify_authentication_response
         ch = self._take(token, "login")
         if ch is None or not isinstance(credential, dict):
@@ -166,4 +182,4 @@ class Passkeys:
                 return None
             p["count"], p["last_used"] = v.new_sign_count, time.strftime("%Y-%m-%d %H:%M")
             self._save(keys)
-            return p["name"]
+            return self._owner(p), p["name"]

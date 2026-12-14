@@ -353,7 +353,7 @@ def test_passkeys_register_and_sign_in(tmp_path):
         pk.register("not-a-token", dev.create(o["options"]), "x")              # challenges are server-side only
 
     o = pk.login_options()
-    assert pk.login(o["token"], dev.get(o["options"])) == "Phone"
+    assert pk.login(o["token"], dev.get(o["options"])) == ("admin", "Phone")
     assert pk.login(o["token"], dev.get(o["options"])) is None                # a challenge works once
     o = pk.login_options()
     assert pk.login(o["token"], dev.get(o["options"], origin="https://evil.example.com")) is None   # phishing site
@@ -414,3 +414,101 @@ def test_passkey_sign_in_through_the_page(server, tmp_path, monkeypatch):
     assert raw(url + "/login/passkey/finish", body, {**tunnel, "Content-Type": "application/json"})[0] == 401
     # a cross-site page can't start one
     assert raw(url + "/login/passkey/start", b"{}", {**tunnel, "Sec-Fetch-Site": "cross-site"})[0] == 403
+
+
+# ---- invited users ----------------------------------------------------------------------------------------------
+
+class UsersApi(PasskeyApi):
+    def __init__(self, src, store, users, public=SITE):
+        super().__init__(src, store)
+        self._users, self._public = users, public
+
+    def users(self):
+        return self._users
+
+    def public_url(self):
+        return self._public
+
+
+def _admin_cookie(url, headers):
+    st, h, _ = sign_in(url, code=auth.totp(TotpApi.SECRET, int(time.time() // 30)), headers=headers)
+    assert st == 303
+    return {**headers, "Cookie": h["Set-Cookie"].split(";")[0], "Content-Type": "application/json"}
+
+
+def test_invite_an_operator_end_to_end(server, tmp_path, monkeypatch):
+    pytest.importorskip("webauthn")
+    pytest.importorskip("segno")
+    monkeypatch.setattr(web.time, "sleep", lambda s: None)
+    from irisrf.web.passkeys import Passkeys
+    from irisrf.web.users import Users
+    store = Passkeys(str(tmp_path / "passkeys.json"), SITE, "admin")
+    people = Users(str(tmp_path / "users.json"), reserved=("admin", "demo"))
+    url = server(UsersApi(DemoSource(), store, people))
+    t = {"Cf-Connecting-IP": "203.0.113.7", "X-Forwarded-Proto": "https", "Sec-Fetch-Site": "same-origin"}
+    admin = _admin_cookie(url, t)
+
+    # the admin makes a link (for the public address), only admins can
+    j = json.loads(raw(url + "/api/users/invite", b'{"role": "operator"}', admin)[2])
+    assert j["link"].startswith(SITE + "/invite/") and j["role"] == "operator"
+    token = j["link"].rsplit("/", 1)[1]
+    assert token not in (tmp_path / "users.json").read_text()                      # only its hash is kept
+    assert (os.stat(tmp_path / "users.json").st_mode & 0o077) == 0
+    st, h, page = raw(url + "/invite/" + token, headers=t)
+    assert st == 200 and b"Set up your IrisRF login" in page and b"data:image/svg+xml;base64," in page
+    assert "script-src 'sha256-" in h["Content-Security-Policy"]
+    assert raw(url + "/invite/not-a-real-token", headers=t)[0] == 410
+
+    secret = people.pending(token)["totp"]
+    acc = lambda **kw: raw(url + "/invite/accept", json.dumps({"token": token, **kw}).encode(),  # noqa: E731
+                           {**t, "Content-Type": "application/json"})
+    good = auth.totp(secret, int(time.time() // 30))
+    assert acc(user="admin", password="x" * 12, code=good)[0] == 400                 # the station login's name
+    assert acc(user="k1abc", password="short", code=good)[0] == 400
+    assert acc(user="k1abc", password="correct horse battery", code="000000")[0] == 400
+    st, h, body = acc(user="K1ABC", password="correct horse battery", code=good)
+    assert st == 200 and json.loads(body) == {"ok": True, "name": "k1abc", "role": "operator"}
+    op = {**t, "Cookie": h["Set-Cookie"].split(";")[0], "Content-Type": "application/json"}
+    assert acc(user="k1abc2", password="correct horse battery", code=good)[0] == 410  # works once
+    assert raw(url + "/invite/" + token, headers=t)[0] == 410
+
+    # the operator: the page and the switch, nothing else; their own passkey
+    st, _, body = raw(url + "/api/state", headers=op)
+    assert st == 200 and json.loads(body)["you"] == {"name": "k1abc", "role": "operator"}
+    assert raw(url + "/api/settings", b'{"enabled": false}', op)[0] == 200
+    assert raw(url + "/api/settings", b'{"rate_max": 3}', op)[0] == 403
+    assert raw(url + "/api/users/invite", b'{"role": "admin"}', op)[0] == 403
+    assert raw(url + "/api/users", headers=op)[0] == 403
+    dev = SoftAuthenticator()
+    j = json.loads(raw(url + "/api/passkeys/start", b"{}", op)[2])
+    body = json.dumps({"token": j["token"], "name": "Pixel", "credential": dev.create(j["options"])}).encode()
+    assert raw(url + "/api/passkeys/finish", body, op)[0] == 200
+    assert [p["name"] for p in json.loads(raw(url + "/api/passkeys", headers=op)[2])["passkeys"]] == ["Pixel"]
+    assert json.loads(raw(url + "/api/passkeys", headers=admin)[2])["passkeys"] == []   # each sees their own
+
+    # signing in later: password + code, or the passkey, as themselves
+    code2 = auth.totp(secret, int(time.time() // 30) + 1)
+    f = urllib.parse.urlencode({"user": "k1abc", "password": "correct horse battery", "code": code2}).encode()
+    assert raw(url + "/login", f, t)[0] == 303
+    f = urllib.parse.urlencode({"user": "k1abc", "password": "wrong password!!", "code": code2}).encode()
+    assert raw(url + "/login", f, t)[0] == 401
+    j = json.loads(raw(url + "/login/passkey/start", b"{}", t)[2])
+    st, h, _ = raw(url + "/login/passkey/finish", json.dumps({"token": j["token"], "credential": dev.get(j["options"])}).encode(),
+                   {**t, "Content-Type": "application/json"})
+    assert st == 200
+    viap = {**t, "Cookie": h["Set-Cookie"].split(";")[0]}
+    assert json.loads(raw(url + "/api/state", headers=viap)[2])["you"]["name"] == "k1abc"
+
+    # the admin sees them and removes them: their sessions and passkey stop working at once
+    listed = json.loads(raw(url + "/api/users", headers=admin)[2])
+    assert [u["name"] for u in listed["users"]] == ["k1abc"] and listed["invites"] == []
+    assert raw(url + "/api/users/remove", b'{"name": "k1abc"}', admin)[0] == 200
+    assert raw(url + "/api/state", headers=op)[0] == 401 and raw(url + "/api/state", headers=viap)[0] == 401
+    j = json.loads(raw(url + "/login/passkey/start", b"{}", t)[2]) if store.count() else None
+    assert store.count() == 0 and j is None
+
+    # an open invitation can be cancelled
+    j = json.loads(raw(url + "/api/users/invite", b'{"role": "operator"}', admin)[2])
+    inv = json.loads(raw(url + "/api/users", headers=admin)[2])["invites"][0]
+    assert raw(url + "/api/users/cancel", json.dumps({"id": inv["id"]}).encode(), admin)[0] == 200
+    assert raw(url + "/invite/" + j["link"].rsplit("/", 1)[1], headers=t)[0] == 410

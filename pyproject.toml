@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "irisrf"
-version = "0.1.13"
+version = "0.1.14"
 description = "A voice assistant for amateur radio that runs next to an AllStarLink node"
 readme = "README.md"
 license = "Apache-2.0"
@@ -32,9 +32,11 @@ whisper = ["faster-whisper>=1.0"]
 access = ["cryptography>=42"]
 # passkey sign-in on the web page (WebAuthn; py_webauthn, BSD-3-Clause)
 passkey = ["webauthn>=2.5"]
+# inviting more people to the web page (QR codes for their authenticator app; segno, BSD-3-Clause)
+users = ["segno>=1.6"]
 # the pipeline backend with cloud STT/LLM/TTS needs nothing extra (stdlib HTTP).
 # Local Piper TTS is called as a separate program (it is GPL-3.0): `pip install piper-tts` yourself.
-dev = ["pytest>=8", "ruff>=0.5", "websockets>=12", "cryptography>=42", "webauthn>=2.5"]
+dev = ["pytest>=8", "ruff>=0.5", "websockets>=12", "cryptography>=42", "webauthn>=2.5", "segno>=1.6"]
 
 [project.scripts]
 irisrf = "irisrf.cli:main"

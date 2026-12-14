@@ -80,6 +80,15 @@ class Sessions:
         payload = f"{user}|{exp}|{secrets.token_urlsafe(9)}"
         return base64.urlsafe_b64encode(payload.encode()).decode().rstrip("=") + "." + self._sig(payload, binding)
 
+    @staticmethod
+    def peek(token: str) -> str | None:
+        """The user name a token claims, NOT verified: only to pick which binding to check it against."""
+        try:
+            p64 = token.split(".", 1)[0]
+            return base64.urlsafe_b64decode(p64 + "=" * (-len(p64) % 4)).decode().split("|", 1)[0]
+        except Exception:
+            return None
+
     def check(self, token: str, binding: str, now: float | None = None) -> str | None:
         """The user name, or None (forged, expired, or the password / TOTP secret changed since)."""
         try:

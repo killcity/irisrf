@@ -38,6 +38,12 @@ repository) rather than in a public issue. We will reply as soon as we can.
   minutes, and the browser only releases the passkey on the exact site it was made for, so it can't be phished.
   Verified with the py_webauthn library. Failed passkey sign-ins count toward the same lockout. Browsers allow
   passkeys only over HTTPS: on a plain-HTTP LAN address use the password and code.
+- **Invited users**: an admin makes a one-time invitation link (Settings > Users, valid 24 hours, kept only as a
+  SHA-256 hash). The person picks a user name and a password (12+ characters, stored as an scrypt hash), scans a
+  QR code into an authenticator app and proves it with one code, and may add a passkey. Each person signs in as
+  themselves; roles are `admin` and `operator` (the on/off switch only). Removing a user signs them out at once and
+  deletes their passkeys. Kept in `data/users.json` (0600). Every sign-in, invitation, removal and change is logged
+  with who did it. Opening or accepting a bad invitation link counts toward the lockout.
 - **Single sign-on through Cloudflare Access** (optional, off by default: `[web] access_sso = true` plus
   `access_team_domain`, `access_aud`, `access_users`): every request
   that came through the tunnel must carry Access's signed token (`Cf-Access-Jwt-Assertion`). IrisRF checks its RS256

@@ -84,12 +84,14 @@ EYE = ('<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path
        '0 4 2 2 0 0 0 0-4z"/><path class="slash" d="M3 3l18 18" stroke="currentColor" stroke-width="2"/></svg>')
 
 
-def login_page(error: str = "", totp: bool = False, user: str = "", passkey: bool = False) -> str:
+def login_page(error: str = "", totp: bool = False, user: str = "", passkey: bool = False,
+               code_required: bool = True) -> str:
     """No station details: the page is the first thing anyone who finds it sees."""
     e = html.escape
     err = f'<p class="err" role="alert">{e(error)}</p>' if error else ""
     code = ('<div class="f"><input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" '
-            'maxlength="7" placeholder="Authenticator code" aria-label="Authenticator code" required></div>') if totp else ""
+            'maxlength="7" placeholder="Authenticator code" aria-label="Authenticator code"'
+            + (' required' if code_required else '') + '></div>') if totp else ""
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
 <title>Sign in · IrisRF</title><style>{STYLE}</style></head><body><main>

@@ -1,6 +1,6 @@
 # License audit
 
-Audit date: 2026-12-13, updated 2026-12-14 (captures, repeater_stats, training data), for IrisRF 0.1.0. IrisRF's own code, docs and generated sounds are licensed **Apache-2.0**.
+Audit date: 2026-12-13, updated 2026-12-14 (captures, repeater_stats, training data; web sign-in libraries for 0.1.9 to 0.1.14), for IrisRF 0.1.14. IrisRF's own code, docs and generated sounds are licensed **Apache-2.0**.
 This page lists everything IrisRF depends on, ships, downloads or talks to, with its license or terms and whether
 it is compatible with publishing IrisRF under Apache-2.0. It is a good-faith engineering review, not legal advice.
 Items marked **(unverified)** could not be confirmed from a primary source.
@@ -32,9 +32,10 @@ publish it with those attributions, once the feature-model license question belo
 
 ## 1. Python packages
 
-### Core and the default Docker image (`wake`, `realtime` extras)
+### Core and the default Docker image (`wake`, `realtime`, `access`, `passkey`, `users` extras)
 
-Resolved from the built image (`python:3.13-slim`, `pip install ".[wake,realtime]"` + `openwakeword --no-deps`):
+Resolved by installing exactly what the image installs (`python 3.13`, `pip install ".[wake,realtime,access,passkey,users]"`
++ `openwakeword --no-deps`), 2026-12-14:
 
 | Package | Version | License | Shipped in image | Compatible |
 |---|---|---|---|---|
@@ -51,6 +52,19 @@ Resolved from the built image (`python:3.13-slim`, `pip install ".[wake,realtime
 | urllib3 | 2.x | MIT | yes | yes |
 | certifi | 2026.x | MPL-2.0 | yes | yes (unmodified) |
 | websockets | 17.x | BSD-3-Clause | yes | yes |
+| cryptography (`access`, `passkey`) | 51.x | Apache-2.0 OR BSD-3-Clause (wheels bundle OpenSSL 3, Apache-2.0) | yes | yes |
+| cffi | 2.x | MIT-0 | yes | yes |
+| pycparser | 3.x | BSD-3-Clause | yes | yes |
+| webauthn (py_webauthn, `passkey`) | 3.x | BSD-3-Clause | yes | yes |
+| cbor2 | 6.x | MIT | yes | yes |
+| pyOpenSSL | 26.x | Apache-2.0 | yes | yes |
+| pyasn1, pyasn1-modules | 0.6.x, 0.4.x | BSD-2-Clause | yes | yes |
+| segno (`users`) | 1.6.x | BSD-3-Clause | yes | yes |
+
+All are permissive (or MPL-2.0 used unmodified). pip keeps each package's license files in its `.dist-info` folder
+inside the image, which carries the attribution the BSD, MIT and Apache licenses ask for; IrisRF's repository
+vendors none of them. The sign-in code (TOTP, sessions, lockout) is IrisRF's own, on the standard library; passkey
+signatures and Cloudflare Access tokens are checked by these libraries, never by home-made crypto.
 
 openwakeword's declared dependencies (scikit-learn, scipy, tflite-runtime, ...) are deliberately not installed
 (`--no-deps`); IrisRF stubs the sklearn/scipy imports it doesn't use.
