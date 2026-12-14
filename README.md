@@ -1,4 +1,3 @@
-<p align="center"><img src="docs/images/irisrf-mascot.svg" alt="Iris, the IrisRF bot, holding a handheld radio" width="150"></p>
 <p align="center"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/irisrf-logo-dark.svg">
   <img src="docs/images/irisrf-logo-light.svg" alt="IrisRF" width="360">
