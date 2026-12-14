@@ -173,7 +173,7 @@ class RealtimeBackend(Backend):
                     extra = functions.find(self.extra_tools, name)
                     if name == callsign.TOOL_NAME:
                         res = await asyncio.get_running_loop().run_in_executor(
-                            None, callsign.run_tool, e.get("arguments"), self.callook_url)
+                            None, callsign.run_tool, e.get("arguments"), self.callook_url, heard)
                         self.log("callsign lookup:", json.dumps(res)[:160])
                     elif extra is not None:
                         res = await asyncio.get_running_loop().run_in_executor(

@@ -92,13 +92,23 @@ def test_realtime_no_reply_is_nothing_to_answer(realtime_server, monkeypatch):
 
 def test_realtime_callsign_tool(realtime_server, http):
     url = callook_route(http)
-    srv = realtime_server(tool_call=json.dumps({"callsign": "k0zzz"}))
+    srv = realtime_server(tool_call=json.dumps({"callsign": "k0zzz"}), transcript="hey iris who is K0ZZZ")
     b = XaiRealtime(srv.url, "k", "ara", FakeSpeaker(), callook_url=url)
     ans = b.ask(tone(1.0), ctx())
     assert ans.text
     out = json.loads(srv.tool_outputs[0]["output"])
     assert out["name"] == "Pat Q Example" and out["town"] == "Anytown" and out["license_class"] == "Amateur Extra"
     assert "SECRET" not in json.dumps(out) and "AA00aa" not in json.dumps(out)
+    b.close()
+
+
+def test_realtime_does_not_look_up_the_callers_own_id(realtime_server, http):
+    url = callook_route(http)
+    srv = realtime_server(tool_call=json.dumps({"callsign": "k0zzz"}),
+                          transcript="K 0 Z Z Z. hey iris when do the patriots play next")
+    b = XaiRealtime(srv.url, "k", "ara", FakeSpeaker(), callook_url=url)
+    b.ask(tone(1.0), ctx())
+    assert "skipped" in json.loads(srv.tool_outputs[0]["output"])
     b.close()
 
 

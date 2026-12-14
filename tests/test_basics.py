@@ -178,3 +178,20 @@ def test_misheard_callsigns_are_merged_or_dropped(tmp_path):
 def test_unreachable_license_data_keeps_the_call(tmp_path):
     v = tracker.Verifier(str(tmp_path / "checked.json"), lookup=lambda c: None)
     assert v.fix("KZ1NZD", {"KC1NZD"}) == "KZ1NZD"
+
+
+def test_callsign_lookup_only_when_someone_asks(monkeypatch):
+    from irisrf import callsign
+    looked = []
+    monkeypatch.setattr(callsign, "lookup_callsign", lambda c, url=None: looked.append(c) or {"callsign": c, "found": False})
+    # the caller's own ID before a question about something else: nothing looked up, told to leave it alone
+    r = callsign.run_tool('{"callsign": "AC1UCX"}', heard="A C 1 U C X. Hey Iris, when do the Patriots play next?")
+    assert r == callsign.NOT_ASKED and not looked
+    r = callsign.run_tool({"callsign": "KC1ABC"}, heard="KC1ABC, hey Iris, who won the game last night?")
+    assert r == callsign.NOT_ASKED
+    for q in ("Hey Iris, who is W1AW?", "hey iris who's K1ABC", "Iris, look up November One Alpha Bravo",
+              "Hey Iris, whose callsign is KC1XYZ?", "what's the license class of N1ABC"):
+        r = callsign.run_tool({"callsign": "W1AW"}, heard=q)
+        assert r.get("found") is False and "misheard" in r["note"], q
+    assert callsign.run_tool({"callsign": "W1AW"})["found"] is False     # transcript unknown: look it up
+    assert len(looked) == 6

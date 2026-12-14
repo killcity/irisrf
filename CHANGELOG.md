@@ -5,6 +5,13 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.12] - 2026-12-14
+
+### Fixed
+- A caller giving their own callsign before a question ("AC1UCX, hey Iris, when do the Patriots play?") is no longer
+  looked up, and a misheard call is no longer announced as "not in the FCC database". The callsign lookup runs only
+  when the transmission asks about a callsign; the instructions and the tool's description say the same.
+
 ## [0.1.11] - 2026-12-14
 
 ### Changed

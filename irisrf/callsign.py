@@ -14,7 +14,8 @@ import urllib.request
 US_CALL = re.compile(r"(?:[KNW][A-Z]?|A[A-L])\d[A-Z]{1,3}")
 
 TOOL_NAME = "lookup_callsign"
-TOOL_DESCRIPTION = "Look up a US amateur radio callsign in the FCC license data: name, license class, town and state, expiry."
+TOOL_DESCRIPTION = ("Look up a US amateur radio callsign in the FCC license data: name, license class, town and state, "
+                    "expiry. Only when the person asks about a callsign; never for the caller's own ID.")
 TOOL_PARAMETERS = {"type": "object", "properties": {"callsign": {"type": "string", "description": "e.g. W1AW"}},
                    "required": ["callsign"]}
 
@@ -66,10 +67,26 @@ def lookup_callsign(call: str, url: str = CALLOOK_URL, timeout: float = 8.0) -> 
     return trim_record(call, d)
 
 
-def run_tool(arguments: str | dict, url: str = CALLOOK_URL) -> dict:
-    """Run the tool from a model's call (JSON string or dict); errors come back as a result, never raised."""
+# words that make a transmission a question about a callsign ("who is W1AW?", "look up K1ABC", "whose call is...")
+ASKS_ABOUT_A_CALL = re.compile(r"\b(call ?signs?|look(?:ing)? ?up|licen[cs]e[ds]?|registered|whose|"
+                               r"who(?:'s| is| was| has| owns| holds)|what class|name (?:of|for|on))\b", re.I)
+NOT_ASKED = {"skipped": "Nobody asked about a callsign: that was the caller giving their own ID, which is not a "
+                        "question. Don't look it up, say it, or mention it. Just answer what they asked."}
+
+
+def run_tool(arguments: str | dict, url: str = CALLOOK_URL, heard: str | None = None) -> dict:
+    """Run the tool from a model's call (JSON string or dict); errors come back as a result, never raised.
+
+    ``heard``, what the person said when known: models like to look up the caller's own callsign (said as an ID)
+    and then report it as "not found" when it was misheard. Unless they asked about a callsign, nothing is looked up."""
+    if heard is not None and not ASKS_ABOUT_A_CALL.search(heard):
+        return dict(NOT_ASKED)
     try:
         args = json.loads(arguments or "{}") if isinstance(arguments, str) else dict(arguments or {})
-        return lookup_callsign(args.get("callsign", ""), url=url)
+        res = lookup_callsign(args.get("callsign", ""), url=url)
     except Exception as e:  # network, bad JSON: the model says it couldn't look it up
         return {"error": f"lookup failed: {e}"[:120]}
+    if res.get("found") is False:
+        res["note"] = ("Not in the license data: probably misheard. Only mention that if they asked about this "
+                       "callsign; never because they gave it as their ID.")
+    return res

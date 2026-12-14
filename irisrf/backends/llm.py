@@ -63,7 +63,7 @@ class OpenAICompatLLM(LLM):
                 fn = c.get("function", {})
                 used.append(fn.get("name") or "unknown")
                 if fn.get("name") == callsign.TOOL_NAME:
-                    res = callsign.run_tool(fn.get("arguments"), self.callook_url)
+                    res = callsign.run_tool(fn.get("arguments"), self.callook_url, question)
                     self.log("callsign lookup:", json.dumps(res)[:160])
                 else:
                     res = _run_extra(tools, fn.get("name"), fn.get("arguments"), self.log) or {"error": "unknown tool"}
@@ -111,7 +111,7 @@ class AnthropicLLM(LLM):
                     continue
                 used.append(b.get("name") or "unknown")
                 if b.get("name") == callsign.TOOL_NAME:
-                    res = callsign.run_tool(b.get("input") or {}, self.callook_url)
+                    res = callsign.run_tool(b.get("input") or {}, self.callook_url, question)
                     self.log("callsign lookup:", json.dumps(res)[:160])
                 else:
                     res = _run_extra(extra, b.get("name"), b.get("input") or {}, self.log) or {"error": "unknown tool"}
