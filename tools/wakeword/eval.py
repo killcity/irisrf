@@ -116,7 +116,7 @@ def main():
         print("transmission start (digital silence, squelch opening, fresh detector):")
         print("thr    recall  r_ctx | adv FA% | cmu-adv FA% | ham FA% (clips) | FA/h test-clean radio")
         for t in thrs:
-            g = lambda k, m=1: (tx[k] >= t).mean() * m if tx[k] is not None else nan  # noqa: E731
+            g = lambda k, m=1, t=t: (tx[k] >= t).mean() * m if tx[k] is not None else nan  # noqa: E731
             fl = sum(events(s, t) for s in ltx) / hours_tx if ltx else nan
             print(f"{t:.3f}  {g('pos_tx_test'):.3f}   {g('posctx_tx_test'):.3f} | {g('adv_tx_test', 100):6.1f}% | "
                   f"{g('adv2_tx_test', 100):9.1f}%  | {g('ham_tx_test', 100):6.2f}%         | {fl:8.2f}")
