@@ -5,6 +5,9 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- The sign-in page says nothing about what the page controls.
+
 ## [0.1.7] - 2026-12-14
 
 ### Fixed

@@ -35,7 +35,7 @@ STYLE = """
 body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;display:flex;align-items:center;justify-content:center;padding:24px}
 main{width:100%;max-width:420px;display:flex;flex-direction:column;align-items:center}
 .icon{width:120px;height:120px;border-radius:28px;display:block;margin-bottom:22px}
-h1{font-size:1.25rem;font-weight:500;margin:0 0 4px;text-align:center}
+h1{font-size:1.25rem;font-weight:500;margin:0 0 24px;text-align:center}
 .sub{color:var(--muted);font-size:.9rem;margin:0 0 24px;text-align:center}
 form{width:100%;display:grid;gap:16px}
 .f{position:relative}
@@ -68,7 +68,7 @@ def login_page(error: str = "", totp: bool = False, user: str = "") -> str:
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
 <title>Sign in · IrisRF</title><style>{STYLE}</style></head><body><main>
 {ICON}
-<h1>Sign in to IrisRF</h1><p class="sub">Station control page</p>
+<h1>Sign in to IrisRF</h1>
 {err}
 <form method="post" action="/login" autocomplete="on">
 <div class="f"><input name="user" autocomplete="username" placeholder="User name" aria-label="User name" value="{e(user)}" required autocapitalize="none" spellcheck="false"></div>
@@ -76,5 +76,5 @@ def login_page(error: str = "", totp: bool = False, user: str = "") -> str:
 {code}
 <div class="row"><button type="submit">Sign in</button></div>
 </form>
-<p class="note">Authorized operators only. This page controls an amateur radio station; every sign-in is logged.</p>
+<p class="note">Authorized users only. Every sign-in is logged.</p>
 </main><script>{SCRIPT}</script></body></html>"""
