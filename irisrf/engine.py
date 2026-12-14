@@ -32,7 +32,7 @@ from .ami import Ami
 from .audio import RATE, cut_at_pause, louder, morse, read_wav, resample, spell_out, wav_bytes, write_wav
 from .backends import AskContext, Backend, make_backend, make_transcriber
 from .config import Config, secret
-from .tracker import Tracker
+from .tracker import Tracker, Verifier
 
 HOLD_S = 1.0          # length of each silent hold clip
 LOG_MAX_BYTES = 5_000_000
@@ -123,8 +123,10 @@ class Engine:
         self.write_sounds()
         if transcriber is None and start_threads:
             transcriber = make_transcriber(cfg, self.backend)
+        verifier = Verifier(cfg.data("callsigns-checked.json"), log=self.log) if cfg.tracker.verify else None
         self.tracker = Tracker(transcriber, cfg.data("calls.jsonl"), self.log, on_text=self.rescue,
-                               workers=cfg.tracker.workers, min_s=cfg.tracker.min_s) if transcriber else None
+                               workers=cfg.tracker.workers, min_s=cfg.tracker.min_s,
+                               verifier=verifier) if transcriber else None
 
     # ---------------------------------------------------------------- logging
     def log(self, *a) -> None:

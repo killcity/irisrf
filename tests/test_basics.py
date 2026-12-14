@@ -148,3 +148,33 @@ def test_trim_record_club():
     r = trim_record("N0CLUB", d)
     assert r["type"] == "club" and r["trustee"] == "W0DEMO" and "MAIN" not in str(r)
     assert trim_record("N0CLUB", {"status": "INVALID"}) == {"callsign": "N0CLUB", "found": False}
+
+
+def test_misheard_callsigns_are_merged_or_dropped(tmp_path):
+    licensed = {"KC1NZD", "W1ROM"}
+    asked = []
+
+    def lookup(call):
+        asked.append(call)
+        return call in licensed
+
+    v = tracker.Verifier(str(tmp_path / "checked.json"), lookup=lookup)
+    t = tracker.Tracker(None, str(tmp_path / "calls.jsonl"), print, verifier=v)
+    now = time.time()
+    t.recs = [{"id": "1", "t": now - 60, "secs": 30.0, "speaker": "KC1NZD", "calls": ["KC1NZD"]},
+              {"id": "2", "t": now - 50, "secs": 10.0, "speaker": "KZ1NZD", "calls": ["KZ1NZD"]},   # "Kilo Zulu"
+              {"id": "3", "t": now - 40, "secs": 5.0, "speaker": "K9XQZ", "calls": ["K9XQZ"]}]       # no such call
+    for c in ("KC1NZD", "KZ1NZD", "K9XQZ"):
+        v.check(c)
+    calls = {d["call"]: d for d in t.summary(now - 3600)["calls"]}
+    assert set(calls) == {"KC1NZD"} and calls["KC1NZD"]["tx"] == 2 and calls["KC1NZD"]["min"] == 0.7
+    assert t._fix("KZ1NZD", ["KZ1NZD", "W1ROM"]) == ("KC1NZD", ["KC1NZD", "W1ROM"])
+    assert tracker._one_off("WX1DW", "WX1D") and not tracker._one_off("W1ROM", "W1AW")
+    n = len(asked)
+    v2 = tracker.Verifier(str(tmp_path / "checked.json"), lookup=lookup)   # cached on disk: no new lookups
+    assert v2.check("KZ1NZD") is False and len(asked) == n
+
+
+def test_unreachable_license_data_keeps_the_call(tmp_path):
+    v = tracker.Verifier(str(tmp_path / "checked.json"), lookup=lambda c: None)
+    assert v.fix("KZ1NZD", {"KC1NZD"}) == "KZ1NZD"

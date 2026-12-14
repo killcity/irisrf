@@ -5,6 +5,12 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Heard callsigns are checked against the FCC license data (callook.info, `[tracker] verify`, on by default): a call
+  speech-to-text misheard ("KZ1NZD" for "KC1NZD", "WX1DW" for "WX1D") is merged into the licensed call it is one
+  character off from, and one that matches nothing is dropped, so stats and the web page don't count stations twice.
+  Each call is looked up once (cached: 30 days, 7 for unlicensed); history is checked at start, one lookup a second.
+
 ## [0.1.3] - 2026-12-14
 
 ### Fixed

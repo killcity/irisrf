@@ -128,6 +128,7 @@ class Tracker:
     stt: str = "backend"
     workers: int = 3
     min_s: float = 1.5
+    verify: bool = True                # check heard callsigns against the FCC license data (callook.info)
 
 
 @dataclass

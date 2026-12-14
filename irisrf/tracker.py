@@ -5,6 +5,10 @@ things and then thrown away:
 * callsigns: which ones were heard and which one IDed (the speaker: "this is ...", "de ...", or the last call in the
   transmission). Kept per transmission in calls.jsonl: time, length, callsigns. Never given to the AI, never said
   on the air.
+* callsign check (``Verifier``): speech-to-text mishears a letter now and then ("Kilo Zulu" for "Kilo Charlie").
+  Each new call is looked up once in the FCC license data (callook.info, the same service as the lookup tool); a
+  call that doesn't exist is merged into a licensed call heard in the last 30 days that is one character off
+  (changed, added or missing), or dropped. Calls that can't be checked (no network) are kept as heard.
 * the transcript rescue: ``on_text`` is called with the text; the engine answers the transmission if the text has
   the assistant's name but the wake model missed it. It runs on its own thread so a long answer never holds up
   the transcription of later transmissions.
@@ -80,10 +84,76 @@ def speaker(text: str) -> tuple[str | None, list[str]]:
     return calls[-1][0], [x for x, _ in calls]
 
 
+def _one_off(a: str, b: str) -> bool:
+    """One character different, added or missing ("KZ1NZD" / "KC1NZD", "WX1DW" / "WX1D")."""
+    if len(a) == len(b):
+        return sum(x != y for x, y in zip(a, b, strict=True)) == 1
+    if abs(len(a) - len(b)) != 1:
+        return False
+    long, short = (a, b) if len(a) > len(b) else (b, a)
+    return any(long[:i] + long[i + 1:] == short for i in range(len(long)))
+
+
+class Verifier:
+    """Which callsigns are licensed (FCC data via callook.info), cached on disk: valid ones for 30 days, others 7."""
+
+    def __init__(self, path: str, lookup: Callable[[str], bool | None] | None = None, log: Callable[..., None] = print):
+        self.path, self.log = path, log
+        self.lookup = lookup or self._callook
+        self.lock = threading.Lock()
+        self.cache: dict[str, dict] = {}
+        try:
+            with open(path) as f:
+                self.cache = json.load(f)
+        except (OSError, ValueError):
+            pass
+
+    @staticmethod
+    def _callook(call: str) -> bool | None:
+        from .callsign import lookup_callsign
+        try:
+            return bool(lookup_callsign(call).get("found"))
+        except Exception:
+            return None   # network trouble: unknown, the call is kept as heard
+
+    def known(self, call: str) -> bool | None:
+        """The cached verdict, no network: True, False or None (not checked yet, or too old)."""
+        with self.lock:
+            v = self.cache.get(call)
+        if v and time.time() - v["t"] < (30 if v["ok"] else 7) * 86400:
+            return v["ok"]
+        return None
+
+    def check(self, call: str) -> bool | None:
+        v = self.known(call)
+        if v is not None:
+            return v
+        v = self.lookup(call)
+        if v is not None:
+            with self.lock:
+                self.cache[call] = {"ok": v, "t": round(time.time())}
+                tmp = self.path + ".tmp"
+                with open(tmp, "w") as f:
+                    json.dump(self.cache, f)
+                os.replace(tmp, self.path)
+        return v
+
+    def fix(self, call: str, licensed: set[str], network: bool = True) -> str | None:
+        """The call as it should be counted: itself if licensed (or not checkable), the one licensed call heard
+        recently that it's one character off from, or None (no such call: dropped)."""
+        ok = self.check(call) if network else self.known(call)
+        if ok is not False:
+            return call
+        near = [c for c in licensed if _one_off(call, c)]
+        return near[0] if len(near) == 1 else None
+
+
 class Tracker:
     def __init__(self, stt: Transcriber | None, path: str, log: Callable[..., None],
-                 on_text: Callable[[str, str, bytes], None] | None = None, workers: int = 3, min_s: float = 1.5):
+                 on_text: Callable[[str, str, bytes], None] | None = None, workers: int = 3, min_s: float = 1.5,
+                 verifier: Verifier | None = None):
         self.stt, self.path, self.log, self.on_text, self.min_s = stt, path, log, on_text, min_s
+        self.verifier = verifier
         self.q: queue.Queue = queue.Queue(maxsize=200)
         self.recs: list[dict] = []
         self.lock = threading.Lock()
@@ -97,6 +167,37 @@ class Tracker:
         if stt is not None:
             for _ in range(max(1, workers)):
                 threading.Thread(target=self._run, daemon=True, name="tracker").start()
+            if verifier is not None:
+                threading.Thread(target=self._check_history, daemon=True, name="callcheck").start()
+
+    def _licensed(self, since_days: float = 30) -> set[str]:
+        """Calls heard in the last 30 days that the license data has confirmed (cache only, no network)."""
+        since = time.time() - since_days * 86400
+        with self.lock:
+            calls = {c for r in self.recs if r["t"] >= since for c in r["calls"]}
+        return {c for c in calls if self.verifier and self.verifier.known(c) is True}
+
+    def _fix(self, spk: str | None, calls: list[str], network: bool = True) -> tuple[str | None, list[str]]:
+        if self.verifier is None:
+            return spk, calls
+        lic = self._licensed()
+        fixed = {c: self.verifier.fix(c, lic, network) for c in set(calls) | ({spk} if spk else set())}
+        return (fixed.get(spk) if spk else None), sorted({fixed[c] for c in calls if fixed[c]})
+
+    def _check_history(self) -> None:
+        """Once at start: check the calls already in the history (one lookup a second, at most 500), valid first so
+        misheard ones can be merged into them."""
+        since = time.time() - 30 * 86400
+        with self.lock:
+            calls = sorted({c for r in self.recs if r["t"] >= since for c in r["calls"]})
+        n = 0
+        for c in calls:
+            if self.verifier.known(c) is None and n < 500:
+                self.verifier.check(c)
+                n += 1
+                time.sleep(1.0)
+        if n:
+            self.log(f"checked {n} callsigns heard before against the license data")
 
     def add(self, rid: str, t: float, secs: float, wav: bytes) -> None:
         if self.stt is None or secs < self.min_s:
@@ -115,7 +216,11 @@ class Tracker:
                     threading.Thread(target=self._hook, args=(rid, text, wav), daemon=True).start()
                 spk, calls = speaker(text)
                 del text                                      # the words are not kept
-                r = {"id": rid, "t": t, "secs": secs, "speaker": spk, "calls": sorted(set(calls))}
+                heard = sorted(set(calls))
+                spk, calls = self._fix(spk, heard)
+                r = {"id": rid, "t": t, "secs": secs, "speaker": spk, "calls": calls}
+                if calls != heard:
+                    r["heard_as"] = heard                     # what speech-to-text made of them
                 with self.lock:
                     self.recs.append(r)
                     del self.recs[:-20000]
@@ -133,6 +238,14 @@ class Tracker:
     def summary(self, since: float) -> dict:
         with self.lock:
             rs = [r for r in self.recs if r["t"] >= since]
+        if self.verifier is not None:   # older records were saved before the check: fix them from the cache
+            lic = self._licensed()
+            out = []
+            for r in rs:
+                spk = self.verifier.fix(r["speaker"], lic, network=False) if r["speaker"] else None
+                calls = sorted({f for f in (self.verifier.fix(c, lic, network=False) for c in r["calls"]) if f})
+                out.append({**r, "speaker": spk, "calls": calls})
+            rs = out
         by: dict[str, dict] = {}
         for r in rs:
             if r["speaker"]:

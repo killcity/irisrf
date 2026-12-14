@@ -75,6 +75,7 @@ def make(tmp_path):
         cfg.node.archive_dir = str(tmp_path / "rx")
         cfg.node.telemwait_s = 0.0
         cfg.station.callsign = "N0CALL"
+        cfg.tracker.verify = False                  # no callook.info lookups from the tests
         cfg.on_air.windows = [["00:00", "24:00"]]   # always on the air: tests mustn't depend on the clock
         for k, v in limits.items():
             setattr(cfg.limits, k, v)

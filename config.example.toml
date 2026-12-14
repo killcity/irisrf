@@ -109,6 +109,8 @@ say_callsigns = false                  # true: it may name the most-heard callsi
 enabled = true
 stt = "backend"                        # "backend", "xai", "openai", "faster_whisper" or "none"
 workers = 3
+verify = true                          # check heard callsigns against the FCC license data (callook.info):
+                                       # a misheard call is merged into the licensed one it's a letter off from
 
 # ---------------------------------------------------------------------------------------------------------------
 # Backend: pick ONE type. Examples for each are in docs/BACKENDS.md.
