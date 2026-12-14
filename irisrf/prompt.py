@@ -64,20 +64,21 @@ FOLLOWUP = ("\n\nThis transmission came WITHOUT the wake word. Answer only if it
             " only SKIP.")
 
 
-def base_instructions(cfg: Config, web_search: bool, stats_tool: bool = False) -> str:
+def base_instructions(cfg: Config, web_search: bool, stats_tool: bool = False, location: str | None = None) -> str:
     a, s = cfg.assistant, cfg.station
+    loc_name = s.location if location is None else location
     if a.instructions_file:
         with open(a.instructions_file) as f:
             template = f.read()
     else:
         template = TEMPLATE
-    loc = (f"- The station is in {s.location}. When someone asks about weather or local things without saying where, it\n"
-           f"  means {s.location}.\n") if s.location else ""
+    loc = (f"- The station is in {loc_name}. When someone asks about weather or local things without saying where, it\n"
+           f"  means {loc_name}.\n") if loc_name else ""
     phrases = cfg.wake.all_phrases()
     text = template.format(name=a.name, wake_phrase=phrases[-1], units=s.units.capitalize(),
                            wake_phrases=" or ".join(f'"{p}"' for p in phrases),
                            web_line=WEB_LINE if web_search else NO_WEB_LINE, location_line=loc,
-                           location=s.location, callsign=s.callsign)
+                           location=loc_name, callsign=s.callsign)
     if stats_tool:
         who = ", who is on the most" if cfg.stats.say_callsigns else ""
         text += "\n" + STATS_LINE.format(who=who).rstrip()

@@ -5,6 +5,12 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.18] - 2026-12-14
+
+### Added
+- Settings → Station has a Location field (town and state): weather and local questions that don't say where mean
+  here. It takes effect at once; `[station] location` in the config is the starting value.
+
 ## [0.1.17] - 2026-12-14
 
 ### Fixed

@@ -91,6 +91,7 @@ textarea,#an_role{width:100%;border-radius:8px;border:1px solid var(--line);back
 <div class="row2"><label>Station callsign (the ID after every answer)<input class="txt" id="st_call" maxlength="12" autocapitalize="characters" spellcheck="false"></label>
 <label>Licensee / control operator<input class="txt" id="st_owner" maxlength="12" autocapitalize="characters" spellcheck="false"></label></div>
 <label><span>Operator name (optional; <span class="nm"></span> may say it when asked)</span><input class="txt" id="st_name" maxlength="40"></label>
+<label><span>Location (town and state: weather and local questions without a place mean here)</span><input class="txt" id="st_loc" maxlength="80" placeholder="Falmouth, Maine"></label>
 <div class="btns"><button class="btn" id="st_save">Save station</button></div>
 <div class="sub2">A new callsign gets new spoken and Morse IDs (made the first time). A /suffix is said as "stroke".</div></div></div>
 <div class="card"><h2>On-air hours</h2><div class="sub2"><span class="nm"></span> answers and introduces itself only on these days and inside these times. A window may run past midnight.</div>
@@ -199,13 +200,13 @@ function awDraw(){$("aw_days").innerHTML=DAYS.map((d,i)=>`<button class="${awDay
  $("aw_wins").querySelectorAll("[data-x]").forEach(b=>b.onclick=()=>{awDirty=Date.now();awWins.splice(+b.dataset.x,1);awDraw()})}
 $("aw_add").onclick=()=>{awDirty=Date.now();awWins.push(["07:00","22:00"]);awDraw()};
 $("aw_save").onclick=()=>{awDirty=0;save({on_air_days:awDays,on_air_windows:awWins.map(w=>[w[0],w[1]==="23:59"?"24:00":w[1]])})};
-const ST=["st_call","st_owner","st_name","xai_team","key_xai","key_openai","key_anthropic"];let stDirty=0;
+const ST=["st_call","st_owner","st_name","st_loc","xai_team","key_xai","key_openai","key_anthropic"];let stDirty=0;
 function stRender(){const st=S.settings;$("id_voice_opt").textContent="Voice ("+(st.station_call||S.callsign)+" in the voice)";
  for(const p of ["xai","openai","anthropic"])$("k_"+p).textContent=S.usage&&S.usage.keys&&S.usage.keys[p]?"(set)":"(not set)";
  if(Date.now()-stDirty>8000&&!ST.map($).includes(document.activeElement)){$("st_call").value=st.station_call||"";$("st_owner").value=st.owner_call||"";
-  $("st_name").value=st.owner_name||"";$("xai_team").value=st.xai_team_id||""}}
+  $("st_name").value=st.owner_name||"";$("st_loc").value=st.location||"";$("xai_team").value=st.xai_team_id||""}}
 ST.forEach(id=>$(id).oninput=()=>stDirty=Date.now());
-$("st_save").onclick=()=>{stDirty=0;save({station_call:$("st_call").value,owner_call:$("st_owner").value,owner_name:$("st_name").value})};
+$("st_save").onclick=()=>{stDirty=0;save({station_call:$("st_call").value,owner_call:$("st_owner").value,owner_name:$("st_name").value,location:$("st_loc").value})};
 $("keys_save").onclick=()=>{stDirty=0;const d={xai_team_id:$("xai_team").value};for(const p of [["xai","xai_mgmt_key"],["openai","openai_admin_key"],["anthropic","anthropic_admin_key"]]){const v=$("key_"+p[0]).value.trim();if(v)d[p[1]]=v;$("key_"+p[0]).value=""}save(d)};
 $("keys_clear").onclick=()=>{if(confirm("Remove every provider key from this station?"))save({xai_mgmt_key:"",openai_admin_key:"",anthropic_admin_key:""})};
 function usageRender(){const U=S.usage;if(!U)return;const u=U.local||{},P=["today","week","month"];

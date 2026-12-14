@@ -334,3 +334,14 @@ def test_feedback_tool_is_offered_and_explained(make):  # noqa: F811
     c = config.Config()
     c.feedback.enabled = False
     assert "note_feedback" not in prompt.base_instructions(c, web_search=False)
+
+
+def test_location_from_the_settings_changes_the_instructions(make, tmp_path):  # noqa: F811
+    eng = make()
+    eng.update_settings({"location": "  Falmouth,\n Maine "})
+    assert eng.settings["location"] == "Falmouth, Maine"
+    assert "The station is in Falmouth, Maine." in eng.instructions()
+    eng.update_settings({"location": ""})
+    assert "The station is in" not in eng.instructions()
+    with pytest.raises(ValueError):
+        eng.update_settings({"location": "x" * 81})

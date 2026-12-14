@@ -93,10 +93,12 @@ class Engine:
                                         current=lambda: self._chirped.get("current"), log=self.log)
             self.backend.extra_tools = [t for t in getattr(self.backend, "extra_tools", []) if t.name != "note_feedback"]
             self.backend.extra_tools.append(self.feedback.tool())
-        self._base = prompt.base_instructions(cfg, cfg.assistant.web_search and self.backend.supports_web_search,
-                                              stats_tool=cfg.stats.tool)
+        self._base_for = lambda loc: prompt.base_instructions(
+            cfg, cfg.assistant.web_search and self.backend.supports_web_search, stats_tool=cfg.stats.tool, location=loc)
+        self._base = self._base_for(cfg.station.location)
         lim, st = cfg.limits, cfg.station
         self.settings = {"enabled": True, "voice": self.backend.voice, "id_style": cfg.station.id_style,
+                         "location": cfg.station.location,
                          "tx_gain": lim.tx_gain, "threshold": cfg.wake.threshold, "context_s": lim.context_s,
                          "follow_s": lim.follow_s, "rate_max": lim.rate_max, "max_reply_s": lim.max_reply_s,
                          "ack": cfg.ack.enabled, "ack_sound": cfg.ack.sound,
@@ -514,6 +516,7 @@ class Engine:
 
     def apply_settings(self) -> None:
         self.backend.voice = str(self.settings["voice"])
+        self._base = self._base_for(str(self.settings.get("location", "")))
         if self.wake is not None:
             self.wake.threshold = float(self.settings["threshold"])
         if hasattr(self.backend, "base_instructions"):
@@ -540,6 +543,11 @@ class Engine:
                 new[k] = c
             elif k == "owner_name":
                 new[k] = re.sub(r"[\x00-\x1f]", " ", str(v)).strip()[:40]
+            elif k == "location":
+                txt = " ".join(re.sub(r"[\x00-\x1f{}]", " ", str(v)).split())
+                if len(txt) > 80:
+                    raise ValueError("location too long (80 characters at most)")
+                new[k] = txt
             elif k == "xai_team_id":
                 t = str(v).strip()
                 if t and not re.fullmatch(r"[A-Za-z0-9-]{8,64}", t):
