@@ -49,6 +49,28 @@ def called_regex(aliases: list[str], prefixes: tuple[str, ...] = WAKE_PREFIXES) 
     return re.compile(rf"\b(?:{pre})\W{{0,3}}(?:{alt})\b", re.I)
 
 
+def _names(aliases: list[str]) -> str:
+    words = sorted({a.strip().lower() for a in aliases if a.strip()}, key=len, reverse=True)
+    if not words:
+        raise ValueError("assistant.aliases is empty")
+    return "|".join(re.escape(w) for w in words)
+
+
+def bye_regex(aliases: list[str]) -> re.Pattern:
+    """A goodbye aimed at the assistant ends conversation mode: "Goodbye, Iris", "73 Iris", or the name then a
+    goodbye at the very end ("thanks Iris, goodbye", "hey Iris, thanks, 73"). A plain "thanks" or a goodbye to another ham doesn't."""
+    n = _names(aliases)
+    return re.compile(rf"\b(?:goodbye|good bye|bye|that'?s all|seventy[- ]three|73)\W{{0,3}}(?:{n})\b"
+                      rf"|\b(?:{n})\b[\w\s,'.!-]{{0,24}}?\b(?:good ?bye|bye|bye[- ]bye|that'?s all|seventy[- ]three|73)\W*$", re.I)
+
+
+def sleep_regex(aliases: list[str]) -> re.Pattern:
+    """"Iris, go to sleep" / "stand by, Iris": ends the conversation without transmitting anything."""
+    n = _names(aliases)
+    return re.compile(rf"\b(?:{n})\W{{0,3}}(?:sleep|go to sleep|stand ?by)\b|\b(?:sleep|go to sleep|stand ?by)\W{{0,3}}(?:{n})\b",
+                      re.I)
+
+
 def question_refused(heard: str) -> bool:
     return bool(BAD.search(heard) or PARROT.search(heard))
 

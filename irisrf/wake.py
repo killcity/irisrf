@@ -10,6 +10,10 @@ Hard-won rules, keep them:
 * Long transmissions: check the first AND the last ``window_s`` seconds. People often give a callsign or talk first
   and call the assistant at the end.
 * ncpu=2 on a Raspberry Pi 4 is about 3x faster than 1 (a 12 s window takes ~0.5 s).
+
+Several models (e.g. the old and the new name during a rename) run side by side, each with its own threshold. Their
+scores are scaled so that a model at its own threshold scores exactly ``base_threshold``: the logged 0-1 score and
+the single sensitivity slider (``threshold``) keep their meaning for all of them.
 """
 
 from __future__ import annotations
@@ -87,13 +91,27 @@ def _install_stub() -> None:
         sys.meta_path.insert(0, _StubTrainingDeps(missing))
 
 
+def _key(path: str) -> str:
+    """openWakeWord names each model's score by its file name without the extension."""
+    return os.path.splitext(os.path.basename(path))[0]
+
+
 class WakeDetector:
-    def __init__(self, model_path: str, threshold: float = 0.5, window_s: float = 12.0, ncpu: int = 2,
-                 melspec_model: str = "", embedding_model: str = ""):
-        self.model_path, self.threshold, self.window_s = model_path, threshold, window_s
+    def __init__(self, model_path: str | list[str], threshold: float = 0.5, window_s: float = 12.0, ncpu: int = 2,
+                 melspec_model: str = "", embedding_model: str = "", thresholds: list[float] | None = None):
+        self.model_paths = [model_path] if isinstance(model_path, str) else list(model_path)
+        self.model_path = self.model_paths[0] if self.model_paths else ""
+        self.threshold, self.base_threshold, self.window_s = threshold, threshold, window_s
+        own = list(thresholds or [])
+        self.own = {_key(p): (float(own[i]) if i < len(own) else threshold) for i, p in enumerate(self.model_paths)}
         self.ncpu, self.melspec_model, self.embedding_model = ncpu, melspec_model, embedding_model
         self._model = None
         self._lock = threading.Lock()
+
+    def score(self, scores: dict) -> float:
+        """The best model's score, scaled to the common threshold."""
+        return max((float(v) * self.base_threshold / self.own.get(k, self.base_threshold) for k, v in scores.items()),
+                   default=0.0)
 
     def _load(self):
         _install_stub()
@@ -101,9 +119,10 @@ class WakeDetector:
         kw = {}
         if self.melspec_model and self.embedding_model:
             kw = {"melspec_model_path": self.melspec_model, "embedding_model_path": self.embedding_model}
-        if not os.path.exists(self.model_path):
-            raise FileNotFoundError(f"wake word model not found: {self.model_path}")
-        self._model = Model(wakeword_models=[self.model_path], inference_framework="onnx", ncpu=self.ncpu, **kw)
+        for p in self.model_paths:
+            if not os.path.exists(p):
+                raise FileNotFoundError(f"wake word model not found: {p}")
+        self._model = Model(wakeword_models=self.model_paths, inference_framework="onnx", ncpu=self.ncpu, **kw)
 
     def find(self, x: np.ndarray, sr: int) -> tuple[float | None, float]:
         """(seconds into x where the wake phrase ends or None, best score)."""
@@ -124,7 +143,7 @@ class WakeDetector:
         x = resample(x, sr, 16000)
         best, hit = 0.0, None
         for i in range(0, len(x) - STEP, STEP):
-            s = float(list(self._model.predict(x[i:i + STEP]).values())[0])
+            s = self.score(self._model.predict(x[i:i + STEP]))
             best = max(best, s)
             if hit is None and s >= self.threshold:
                 hit = i
