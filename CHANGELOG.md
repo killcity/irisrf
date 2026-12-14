@@ -5,6 +5,12 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.10] - 2026-12-14
+
+### Fixed
+- The page ignores query strings when routing: Cloudflare Access lands on `/?__cf_access_message=...` after
+  signing in or out, which showed "not found".
+
 ## [0.1.9] - 2026-12-14
 
 ### Added

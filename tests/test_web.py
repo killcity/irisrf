@@ -283,3 +283,12 @@ def test_lan_still_uses_the_sign_in_page_when_access_is_on(server, cf_keys, monk
     assert raw(url + "/api/state", headers={"Cf-Access-Jwt-Assertion": cf_token(good)})[0] == 401
     st, h, _ = raw(url + "/login")
     assert st == 200
+
+
+def test_query_strings_do_not_break_routing(server, cf_keys):
+    good, _, jwks = cf_keys
+    url = server(SsoApi(DemoSource(), make_verifier(jwks)))
+    h = {"Cf-Connecting-IP": "203.0.113.7", "Cf-Access-Jwt-Assertion": cf_token(good, email="boss@example.com")}
+    st, _, body = raw(url + "/?__cf_access_message=logged_out", headers=h)   # where Access lands after sign-in/out
+    assert st == 200 and b"<title>IrisRF</title>" in body
+    assert raw(url + "/api/state?x=1", headers=h)[0] == 200

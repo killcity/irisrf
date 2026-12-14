@@ -178,7 +178,12 @@ def start(api: Api, bind: str, port: int, user: str) -> ThreadingHTTPServer:
                 ck += "; Secure"
             self._redirect("/", ck)
 
+        def _route(self) -> None:
+            """Match on the path alone: Cloudflare Access adds query strings (/?__cf_access_message=logged_out)."""
+            self.path = urlsplit(self.path).path or "/"
+
         def do_GET(self):
+            self._route()
             m = re.fullmatch(r"/assets/([\w.-]+)", self.path)
             if m and m.group(1) in ASSET_FILES:   # icons: no password (browsers fetch them without credentials)
                 fn, ctype = ASSET_FILES[m.group(1)]
@@ -212,6 +217,7 @@ def start(api: Api, bind: str, port: int, user: str) -> ThreadingHTTPServer:
             self._send(303, b"", "text/plain", {"Location": where, **({"Set-Cookie": cookie} if cookie else {})})
 
         def do_POST(self):
+            self._route()
             if not self._same_origin():
                 return self._send(403, json.dumps({"error": "cross-site request"}))
             if self.path == "/login":
