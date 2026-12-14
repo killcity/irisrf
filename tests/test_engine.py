@@ -159,6 +159,17 @@ def test_rate_limit_says_so_once(make, tmp_path):
     assert eng.ami.played.count("reply") == 2          # the answer, then "I've answered a lot..." once
 
 
+def test_rate_gap_is_quiet_and_skips_conversation_replies(make, tmp_path):
+    eng = make(rate_gap_s=60.0)
+    eng.settings["follow_s"] = 0          # no conversation mode: the second question is a new one
+    for i in range(2):
+        key, p = transmission(tmp_path, offset=-4 - i * 0.05)
+        eng.handle([p], key)
+    assert [r["result"] for r in eng.recs] == ["answered", "rate limit"]
+    assert eng.ami.played.count("reply") == 1          # too soon: skipped without "I've answered a lot..."
+    assert eng._rate_limited({}, follow=True) is False   # a conversation reply is not held back by the gap
+
+
 def test_old_recordings_are_skipped(make, tmp_path):
     be = FakeBackend()
     eng = make(backend=be)

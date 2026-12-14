@@ -347,12 +347,17 @@ class Engine:
         finally:
             self.stop_hold()
 
-    def _rate_limited(self, rec: dict) -> bool:
+    def _rate_limited(self, rec: dict, follow: bool = False) -> bool:
         lim, now = self.cfg.limits, time.time()
         recent = [a for a in self.answered if now - a < lim.rate_window_s]
-        if len(recent) < int(self.settings["rate_max"]) and not (recent and now - recent[-1] < lim.rate_gap_s):
+        too_many = len(recent) >= int(self.settings["rate_max"])
+        too_soon = not follow and bool(recent) and now - recent[-1] < lim.rate_gap_s   # conversation replies may be quick
+        if not too_many and not too_soon:
             return False
         rec["result"] = "rate limit"
+        if not too_many:   # just too soon after the last answer: skip it quietly, nothing said on the air
+            self.log(f"less than {lim.rate_gap_s:.0f} s since the last answer: not answered")
+            return True
         self.log(f"rate limit ({len(recent)} answers in {lim.rate_window_s / 60:.0f} min): not answered")
         if now - self._limit_said > lim.rate_window_s / 2:   # say it once, not on every try
             self._limit_said = now
@@ -383,7 +388,7 @@ class Engine:
             rec["result"] = "too short"
             self.log("too short")
             return
-        if self._rate_limited(rec):
+        if self._rate_limited(rec, follow):
             return
         q = resample(x, sr, RATE)   # the whole transmission, wake phrase included: the name check needs it
         conv = self.conv

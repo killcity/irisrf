@@ -142,7 +142,10 @@ class RealtimeBackend(Backend):
                 try:
                     e = json.loads(await asyncio.wait_for(ws.recv(), 0.5))
                 except TimeoutError:
-                    if not finished and time.time() - t_sent > (START_TIMEOUT_S if not started else TOTAL_TIMEOUT_S):
+                    waited = time.time() - t_sent
+                    if not started and not heard and not audio and waited > START_TIMEOUT_S:
+                        break   # no reply at all (a kerchunk, a beep, noise): nothing to answer, not an error
+                    if not finished and waited > (START_TIMEOUT_S if not started else TOTAL_TIMEOUT_S):
                         raise
                     continue
                 t = e.get("type", "")

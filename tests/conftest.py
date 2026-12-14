@@ -76,8 +76,9 @@ class MockRealtime:
     """
 
     def __init__(self, transcript="hey iris what is ohms law", answer="Voltage equals current times resistance.",
-                 answer_rate=8000, answer_s=1.0, tool_call=None, transcript_after=False, usage=None):
+                 answer_rate=8000, answer_s=1.0, tool_call=None, transcript_after=False, usage=None, silent=False):
         self.transcript, self.answer, self.answer_rate, self.answer_s = transcript, answer, answer_rate, answer_s
+        self.silent = silent  # never reply to response.create (what xAI does with a kerchunk)
         self.usage = usage   # sent in each response.done as response.usage (None: not sent)
         self.tool_call, self.transcript_after = tool_call, transcript_after
         self.sessions: list[dict] = []
@@ -109,6 +110,8 @@ class MockRealtime:
                 self.tool_outputs.append(e["item"])
             elif t == "response.create":
                 responses += 1
+                if self.silent:
+                    continue
                 await ws.send(json.dumps({"type": "response.created"}))
                 if responses == 1 and not self.transcript_after:
                     await ws.send(json.dumps({"type": "conversation.item.input_audio_transcription.completed",

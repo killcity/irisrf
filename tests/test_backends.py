@@ -80,6 +80,16 @@ def test_realtime_no_words_returns_quickly(realtime_server):
     b.close()
 
 
+def test_realtime_no_reply_is_nothing_to_answer(realtime_server, monkeypatch):
+    from irisrf.backends import realtime
+    monkeypatch.setattr(realtime, "START_TIMEOUT_S", 0.5)
+    srv = realtime_server(silent=True)
+    b = XaiRealtime(srv.url, "k", "ara", FakeSpeaker())
+    ans = b.ask(tone(1.0), ctx())          # a kerchunk: no reply ever comes; not an error
+    assert ans.heard == "" and len(ans.audio) == 0
+    b.close()
+
+
 def test_realtime_callsign_tool(realtime_server, http):
     url = callook_route(http)
     srv = realtime_server(tool_call=json.dumps({"callsign": "k0zzz"}))

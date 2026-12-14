@@ -5,6 +5,12 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- A short follow-up with no words in it (a kerchunk) is no longer logged as a backend error: when the realtime
+  backend sends nothing back at all, there is nothing to answer.
+- The 15-second gap between answers no longer applies to replies in a conversation, and it is skipped quietly:
+  "I've answered a lot of questions" is said only when the real limit (answers per 10 minutes) is reached.
+
 ## [0.1.0] - 2026-12-14
 
 First public version, refactored from a private single-station prototype.
