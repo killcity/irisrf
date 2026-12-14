@@ -33,11 +33,12 @@ secret_file = "/run/secrets/ami_secret"
 
 [web]
 enabled = true
-bind = "0.0.0.0"                      # LAN only: never forward this port to the internet
+bind = "0.0.0.0"                      # LAN only: never forward this port; for remote access see SECURITY.md
 port = 8090
 user = "admin"
 password_env = "IRISRF_WEB_PASSWORD"
 password_file = "/run/secrets/web_password"
+# totp_file = "/run/secrets/web_totp"   # authenticator code at sign-in: make it with `irisrf totp secrets/web_totp`
 
 [wake]
 model = "/models/hey_iris.onnx"       # your openWakeWord model (docs/WAKEWORD.md); "" = transcript-only wake

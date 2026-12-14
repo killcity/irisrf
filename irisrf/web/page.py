@@ -115,10 +115,12 @@ textarea,#an_role{width:100%;border-radius:8px;border:1px solid var(--line);back
 <div class="row2"><label><span>OpenAI admin key <span class="v" id="k_openai"></span></span><input class="txt" id="key_openai" type="password" autocomplete="off" placeholder="paste to set; empty keeps it"></label>
 <label><span>Anthropic admin key <span class="v" id="k_anthropic"></span></span><input class="txt" id="key_anthropic" type="password" autocomplete="off" placeholder="paste to set; empty keeps it"></label></div>
 <div class="btns"><button class="btn" id="keys_save">Save keys</button><button class="btn ghost" id="keys_clear">Remove all keys</button></div></div></div>
+<div class="card"><h2>Sign out</h2><div class="sub2">Ends this browser's session. Changing the password or authenticator secret signs everyone out.</div><div class="btns"><a class="btn ghost" href="/logout" style="display:inline-flex;align-items:center;text-decoration:none">Sign out</a></div></div>
 </div></section>
 <section data-tab="log" hidden><div class="card"><h2>Log</h2><div class="log" id="log"></div></div></section>
 </main>
 <script>
+{const f=window.fetch.bind(window);window.fetch=async(...a)=>{const r=await f(...a);if(r.status===401)location.href="/login";return r}}
 const $=id=>document.getElementById(id);let S=null,editing=0,lastQa="";
 const fmt={announce_quiet_min:v=>v+" min",tx_gain:v=>"×"+(+v).toFixed(1),threshold:v=>(+v).toFixed(2)+(v<=0.25?" (sensitive; the transcript double-checks)":v>=0.7?" (strict)":""),
  context_s:v=>v==0?"nothing (each question stands alone)":(v/60)+" min",rate_max:v=>v,max_reply_s:v=>v+" s"};

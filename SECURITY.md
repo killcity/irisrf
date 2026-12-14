@@ -21,9 +21,17 @@ repository) rather than in a public issue. We will reply as soon as we can.
 - IrisRF only sends `rpt localplay` commands, and rejects command strings with line breaks.
 
 **Web page**
-- It is meant for your **LAN only**: password protected (HTTP Basic), but plain HTTP. Never forward port 8090 to the
-  internet. For remote access use a VPN (WireGuard, Tailscale) or put it behind a reverse proxy with TLS and its own
-  authentication.
+- Sign-in page with a password, and an authenticator (TOTP) code when `[web] totp_file` is set (make the secret
+  with `irisrf totp secrets/web_totp`). A signed, HttpOnly, SameSite=Strict session cookie (Secure over HTTPS) lasts
+  7 days; changing the password or the TOTP secret signs everyone out. Each code works once.
+- 5 failed sign-ins from one address in 15 minutes lock that address for 15 minutes; 20 from all addresses together
+  lock sign-in for everyone for 15 minutes. Every sign-in, good or bad, is written to the log.
+- HTTP Basic auth (for scripts) works only on direct connections and only without TOTP: a request that came through
+  a proxy or tunnel must use the sign-in page. Cross-site POSTs are refused; pages can't be framed.
+- On its own the page is plain HTTP for your **LAN**. Never forward port 8090. For remote access use a VPN
+  (WireGuard, Tailscale) or a tunnel with TLS (Cloudflare Tunnel) **and** an access layer in front of it
+  (Cloudflare Access, with only your operators' accounts allowed), plus TOTP. The page can transmit (self-introduction)
+  and switch the assistant off: give access only to people you trust as control operators.
 - Set a strong password (`password_env` / `password_file`). You can bind it to one interface with `[web] bind`, or
   switch it off (`enabled = false`).
 - The page shows questions people asked on the air and callsigns heard: treat it as private.

@@ -80,6 +80,22 @@ def cmd_sounds(a) -> None:
     print("wrote", len(sounds.ids()), "sounds to", a.dir)
 
 
+def cmd_totp(a) -> None:
+    """A new authenticator secret for the web sign-in, written to a file only you can read."""
+    import os
+
+    from .web.auth import new_totp_secret, totp_uri
+    secret = new_totp_secret()
+    if a.out:
+        fd = os.open(a.out, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)   # never overwrites an existing secret
+        with os.fdopen(fd, "w") as f:
+            f.write(secret + "\n")
+        print(f"secret written to {a.out} (set [web] totp_file to it)")
+    print("add this to your authenticator app (scan it as a QR code, or type the secret):")
+    print(" ", totp_uri(secret, a.account))
+    print("  secret:", " ".join(secret[i:i + 4] for i in range(0, len(secret), 4)))
+
+
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(prog="irisrf", description="IrisRF: a voice assistant for an AllStarLink node")
     p.add_argument("--version", action="version", version=f"irisrf {__version__}")
@@ -101,10 +117,13 @@ def main(argv: list[str] | None = None) -> None:
     k.add_argument("--no-name-check", action="store_true", help="answer even if the name isn't heard")
     s = sub.add_parser("sounds", help="write the chirp sounds as WAV files")
     s.add_argument("dir", nargs="?", default="sounds")
+    t = sub.add_parser("totp", help="make an authenticator (TOTP) secret for the web sign-in")
+    t.add_argument("out", nargs="?", help="file to write it to (must not exist yet)")
+    t.add_argument("--account", default="admin", help="the name shown in the authenticator app")
     a = p.parse_args(argv)
     if a.cmd is None:
         a = p.parse_args(["run", *(argv if argv is not None else sys.argv[1:])])
-    {"run": cmd_run, "demo": cmd_demo, "wake": cmd_wake, "ask": cmd_ask, "sounds": cmd_sounds}[a.cmd](a)
+    {"run": cmd_run, "demo": cmd_demo, "wake": cmd_wake, "ask": cmd_ask, "sounds": cmd_sounds, "totp": cmd_totp}[a.cmd](a)
 
 
 if __name__ == "__main__":

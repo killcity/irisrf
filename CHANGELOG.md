@@ -5,6 +5,12 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Sign-in page for the web page (replaces the browser's password box): optional authenticator (TOTP) codes
+  (`[web] totp_file`, `irisrf totp`), signed session cookies that survive restarts, sign out, lockout after failed
+  tries, every sign-in logged. Basic auth stays for scripts on direct connections only. See SECURITY.md for putting
+  the page behind a tunnel.
+
 ## [0.1.4] - 2026-12-14
 
 ### Added

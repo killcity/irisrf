@@ -1,6 +1,10 @@
-"""The password-protected web page (stdlib http.server). Meant for the LAN only: see SECURITY.md.
+"""The password-protected web page (stdlib http.server). See SECURITY.md before putting it on the internet.
 
 The page polls /api/state every 2 s; settings are POSTed to /api/settings and take effect at the next transmission.
+
+Sign-in: /login (password, and an authenticator code when ``[web] totp_file`` is set) gives a signed session cookie
+(auth.py). HTTP Basic auth still works for scripts, but only for direct connections: a request that came through a
+proxy or tunnel (it carries Cf-Connecting-IP / X-Forwarded-For) must use the sign-in page, so the code is always asked.
 """
 
 from __future__ import annotations
@@ -11,10 +15,18 @@ import json
 import os
 import re
 import threading
+import time
+from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Protocol
+from urllib.parse import parse_qs, urlsplit
 
+from . import auth
+from .login import CSP as LOGIN_CSP
+from .login import login_page
 from .page import PAGE
+
+COOKIE = "irisrf_session"
 
 ASSETS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
 ASSET_FILES = {"favicon.ico": ("favicon.ico", "image/x-icon"), "icon-180.png": ("irisrf-icon-180.png", "image/png")}
@@ -29,32 +41,109 @@ class Api(Protocol):
 
 
 def start(api: Api, bind: str, port: int, user: str) -> ThreadingHTTPServer:
+    opt = lambda name, default=None: (getattr(api, name)() if hasattr(api, name) else default)  # noqa: E731
+    sessions = auth.Sessions(auth.load_key(opt("session_key_path")))
+    limiter, totp = auth.Limiter(), auth.TotpChecker()
+    note = getattr(api, "log", None) or (lambda *a: None)
+
+    def binding(pw: str) -> str:   # a new password or TOTP secret signs everyone out
+        return f"{user}\n{pw}\n{opt('totp_secret') or ''}"
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *a):
             pass
 
-        def _auth(self) -> bool:
+        def _proxied(self) -> bool:
+            return bool(self.headers.get("Cf-Connecting-IP") or self.headers.get("X-Forwarded-For"))
+
+        def _ip(self) -> str:
+            if self.client_address[0] in ("127.0.0.1", "::1") and self._proxied():
+                return (self.headers.get("Cf-Connecting-IP")
+                        or self.headers.get("X-Forwarded-For", "").split(",")[0]).strip()[:64]
+            return self.client_address[0]
+
+        def _https(self) -> bool:
+            return self.headers.get("X-Forwarded-Proto", "") == "https" or bool(self.headers.get("Cf-Connecting-IP"))
+
+        def _user(self) -> str | None:
+            """Who is signed in (session cookie, or Basic auth on a direct connection), or None."""
             pw = api.password()
             if pw is None:   # demo mode only: no password
-                return True
+                return "demo"
+            c = SimpleCookie(self.headers.get("Cookie", ""))
+            if COOKIE in c:
+                u = sessions.check(c[COOKIE].value, binding(pw))
+                if u:
+                    return u
             h = self.headers.get("Authorization", "")
-            given = base64.b64decode(h[6:]).decode(errors="replace") if h.startswith("Basic ") else ""
-            if not hmac.compare_digest(given.encode(), f"{user}:{pw}".encode()):
-                self.send_response(401)
-                self.send_header("WWW-Authenticate", 'Basic realm="IrisRF"')
-                self.end_headers()
-                return False
-            return True
+            if h.startswith("Basic ") and not self._proxied() and not opt("totp_secret"):
+                try:
+                    given = base64.b64decode(h[6:]).decode(errors="replace")
+                except Exception:
+                    return None
+                if hmac.compare_digest(given.encode(), f"{user}:{pw}".encode()):
+                    return user
+            return None
 
-        def _send(self, code: int, body, ctype: str = "application/json") -> None:
+        def _auth(self, page: bool = False) -> bool:
+            if self._user():
+                return True
+            if page:
+                self._redirect("/login")
+            else:
+                self._send(401, json.dumps({"error": "sign in"}))
+            return False
+
+        def _same_origin(self) -> bool:
+            """A browser POST must come from this site (with the SameSite cookie: no cross-site requests)."""
+            o = self.headers.get("Origin") or self.headers.get("Referer")
+            return not o or urlsplit(o).netloc == self.headers.get("Host", "")
+
+        def _send(self, code: int, body, ctype: str = "application/json", headers: dict | None = None) -> None:
             b = body if isinstance(body, bytes) else body.encode()
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(b)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Referrer-Policy", "no-referrer")
+            if self._https():
+                self.send_header("Strict-Transport-Security", "max-age=31536000")
+            for k, v in (headers or {}).items():
+                self.send_header(k, v)
             self.end_headers()
             self.wfile.write(b)
+
+        def _login_page(self, code: int = 200, error: str = "", name: str = "") -> None:
+            self._send(code, login_page(opt("station", "") or "", error, bool(opt("totp_secret")), name),
+                       "text/html; charset=utf-8", {"Content-Security-Policy": LOGIN_CSP})
+
+        def _login(self) -> None:
+            ip = self._ip()
+            wait = limiter.blocked(ip)
+            if wait:
+                return self._login_page(429, f"Too many tries. Try again in {int(wait // 60) + 1} minutes.")
+            n = int(self.headers.get("Content-Length", "0") or 0)
+            f = {k: v[0] for k, v in parse_qs(self.rfile.read(min(n, 4000)).decode(errors="replace")).items()}
+            name, pw, code = f.get("user", "")[:64], f.get("password", "")[:256], f.get("code", "")
+            real, secret = api.password(), opt("totp_secret")
+            good = (real is not None and hmac.compare_digest(name.encode(), user.encode())
+                    and hmac.compare_digest(pw.encode(), real.encode()))
+            if good and secret:
+                good = totp.check(secret, code)
+            if not good:
+                limiter.fail(ip)
+                note(f"web sign-in FAILED for {name[:20]!r} from {ip}")
+                time.sleep(1.0)
+                return self._login_page(401, "That didn't work. Check the user name, password"
+                                        + (" and code." if secret else "."), name)
+            limiter.ok(ip)
+            note(f"web sign-in: {name} from {ip}")
+            ck = f"{COOKIE}={sessions.make(name, binding(real))}; Path=/; HttpOnly; SameSite=Strict; Max-Age={auth.SESSION_S}"
+            if self._https():
+                ck += "; Secure"
+            self._redirect("/", ck)
 
         def do_GET(self):
             m = re.fullmatch(r"/assets/([\w.-]+)", self.path)
@@ -62,7 +151,11 @@ def start(api: Api, bind: str, port: int, user: str) -> ThreadingHTTPServer:
                 fn, ctype = ASSET_FILES[m.group(1)]
                 with open(os.path.join(ASSETS, fn), "rb") as f:
                     return self._send(200, f.read(), ctype)
-            if not self._auth():
+            if self.path == "/login":
+                return self._login_page() if not self._user() or api.password() is None else self._redirect("/")
+            if self.path == "/logout":
+                return self._redirect("/login", f"{COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0")
+            if not self._auth(page=self.path in ("/", "/index.html")):
                 return
             if self.path in ("/", "/index.html"):
                 return self._send(200, PAGE, "text/html; charset=utf-8")
@@ -76,7 +169,14 @@ def start(api: Api, bind: str, port: int, user: str) -> ThreadingHTTPServer:
                         return self._send(200, f.read(), "audio/wav")
             self._send(404, "not found", "text/plain")
 
+        def _redirect(self, where: str, cookie: str = "") -> None:
+            self._send(303, b"", "text/plain", {"Location": where, **({"Set-Cookie": cookie} if cookie else {})})
+
         def do_POST(self):
+            if not self._same_origin():
+                return self._send(403, json.dumps({"error": "cross-site request"}))
+            if self.path == "/login":
+                return self._login()
             if not self._auth():
                 return
             if self.path == "/api/announce_now":
@@ -119,3 +219,16 @@ class EngineApi:
     def password(self) -> str:
         from ..config import secret
         return secret(self.engine.cfg.web, "password")
+
+    def totp_secret(self) -> str | None:
+        from ..config import secret
+        return secret(self.engine.cfg.web, "totp", required=False) or None
+
+    def session_key_path(self) -> str:
+        return self.engine.cfg.data("web-session.key")
+
+    def station(self) -> str:
+        return self.engine.settings.get("station_call") or self.engine.cfg.station.callsign
+
+    def log(self, *a) -> None:
+        self.engine.log(*a)
