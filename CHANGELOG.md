@@ -5,6 +5,14 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.15] - 2026-12-14
+
+### Fixed
+- Questions about a callsign's QRZ lookups or views ("how many lookups on QRZ for KC1ABC?") are answered again (by
+  web search): 0.1.12's guard didn't count "lookups" as asking about a callsign, and the instructions' "never web
+  search for people" kept the model from looking up public QRZ page stats. A callsign said after the assistant's
+  name is now always what's being asked about; one said before it is still the caller's own ID.
+
 ## [0.1.14] - 2026-12-14
 
 ### Added

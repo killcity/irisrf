@@ -194,4 +194,12 @@ def test_callsign_lookup_only_when_someone_asks(monkeypatch):
         r = callsign.run_tool({"callsign": "W1AW"}, heard=q)
         assert r.get("found") is False and "misheard" in r["note"], q
     assert callsign.run_tool({"callsign": "W1AW"})["found"] is False     # transcript unknown: look it up
-    assert len(looked) == 6
+    # asking about a call: lookups, views, QRZ, or simply a call said after her name (spelled out or not)
+    for q, c in (("Hey Iris, how many lookups on Q R Z for K C 1 R U J?", "KC1RUJ"),
+                 ("hey iris how many views has W1ROM had", "W1ROM"),
+                 ("Iris, tell me about K C 1 N Z D", "KC1NZD"),
+                 ("WX1D. Hey Iris, KC1ABC wants to know when the net is", "KC1ABC")):
+        assert callsign.run_tool({"callsign": c}, heard=q).get("found") is False, q
+    # still not: the caller's own ID before her name
+    assert callsign.run_tool({"callsign": "WX1D"}, heard="WX1D. Hey Iris, what time is it?") == callsign.NOT_ASKED
+    assert len(looked) == 10

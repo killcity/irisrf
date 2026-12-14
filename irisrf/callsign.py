@@ -67,11 +67,23 @@ def lookup_callsign(call: str, url: str = CALLOOK_URL, timeout: float = 8.0) -> 
     return trim_record(call, d)
 
 
-# words that make a transmission a question about a callsign ("who is W1AW?", "look up K1ABC", "whose call is...")
-ASKS_ABOUT_A_CALL = re.compile(r"\b(call ?signs?|look(?:ing)? ?up|licen[cs]e[ds]?|registered|whose|"
-                               r"who(?:'s| is| was| has| owns| holds)|what class|name (?:of|for|on))\b", re.I)
-NOT_ASKED = {"skipped": "Nobody asked about a callsign: that was the caller giving their own ID, which is not a "
-                        "question. Don't look it up, say it, or mention it. Just answer what they asked."}
+# words that make a transmission a question about a callsign ("who is W1AW?", "lookups on QRZ for K1ABC", ...)
+ASKS_ABOUT_A_CALL = re.compile(r"\b(call ?signs?|look(?:s|ing|ed)? ?ups?|licen[cs]e[ds]?|registered|whose|qrz|views?|"
+                               r"page|profile|who(?:'s| is| was| has| owns| holds)|what class|name (?:of|for|on))\b", re.I)
+NOT_ASKED = {"skipped": "Not looked up: the caller only gave it as their own station ID. Don't mention this note "
+                        "or the callsign; just answer what they asked."}
+_WAKE = re.compile(r"\biris\b", re.I)
+
+
+def _said_after_wake(call: str, heard: str) -> bool:
+    """The callsign comes after the assistant's name: it's what they're asking about, not their ID before calling.
+    Spelled-out calls ("K C 1 R U J") count too."""
+    parts = _WAKE.split(heard)
+    if len(parts) < 2:
+        return False
+    after = re.sub(r"[^A-Z0-9]", "", parts[-1].upper())
+    c = re.sub(r"[^A-Z0-9]", "", str(call).upper())
+    return len(c) >= 3 and c in after
 
 
 def run_tool(arguments: str | dict, url: str = CALLOOK_URL, heard: str | None = None) -> dict:
@@ -79,11 +91,15 @@ def run_tool(arguments: str | dict, url: str = CALLOOK_URL, heard: str | None = 
 
     ``heard``, what the person said when known: models like to look up the caller's own callsign (said as an ID)
     and then report it as "not found" when it was misheard. Unless they asked about a callsign, nothing is looked up."""
-    if heard is not None and not ASKS_ABOUT_A_CALL.search(heard):
-        return dict(NOT_ASKED)
     try:
         args = json.loads(arguments or "{}") if isinstance(arguments, str) else dict(arguments or {})
-        res = lookup_callsign(args.get("callsign", ""), url=url)
+    except Exception as e:
+        return {"error": f"lookup failed: {e}"[:120]}
+    call = str(args.get("callsign", ""))
+    if heard is not None and not ASKS_ABOUT_A_CALL.search(heard) and not _said_after_wake(call, heard):
+        return dict(NOT_ASKED)
+    try:
+        res = lookup_callsign(call, url=url)
     except Exception as e:  # network, bad JSON: the model says it couldn't look it up
         return {"error": f"lookup failed: {e}"[:120]}
     if res.get("found") is False:
