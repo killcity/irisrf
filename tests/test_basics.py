@@ -56,9 +56,10 @@ def test_sounds_all_generate():
 
 def test_called_regex():
     r = safety.called_regex(["grok", "grock", "groq"])
-    assert r.search("I'll give it one more try. Hey Grok, what time is it")
-    assert r.search("hey groq's thing")
-    assert not r.search("a grocery list")
+    assert r.search("Hey, Grok, tell me more") and r.search("okay groq what's up") and r.search("hey-grok")
+    assert not r.search("Grok. Grok. What are its competitors?")   # the name alone isn't the wake phrase
+    assert not r.search("I think Grok gave a good answer")
+    assert not r.search("they said hey to grok")
     with pytest.raises(ValueError):
         safety.called_regex([])
 

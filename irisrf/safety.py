@@ -30,8 +30,12 @@ BYE = re.compile(r"\b(thanks|thank you|that'?s all|goodbye|bye|73|seventy[- ]thr
 SKIP = re.compile(r"\W*skip\W*", re.I)
 
 
-def called_regex(aliases: list[str]) -> re.Pattern:
-    """Matches the assistant's name as a speech-to-text engine may spell it (the CALLED check).
+WAKE_PREFIXES = ("hey", "hi", "okay", "ok")
+
+
+def called_regex(aliases: list[str], prefixes: tuple[str, ...] = WAKE_PREFIXES) -> re.Pattern:
+    """Matches the wake PHRASE ("Hey Iris": a prefix, then the name as speech-to-text may spell it) — the CALLED check.
+    Just mentioning the name in conversation must not count, so the prefix is required.
 
     Nothing is transmitted unless this matches the transcript of the transmission: the on-device wake model alone has
     scored 0.99 on unrelated speech, so the transcript is the confirmation. The whole transcript is searched, not
@@ -40,8 +44,9 @@ def called_regex(aliases: list[str]) -> re.Pattern:
     words = sorted({a.strip().lower() for a in aliases if a.strip()}, key=len, reverse=True)
     if not words:
         raise ValueError("assistant.aliases is empty")
-    alt = "|".join(re.escape(w) + r"(?:'s)?" for w in words)
-    return re.compile(rf"\b({alt})\b", re.I)
+    alt = "|".join(re.escape(w) for w in words)
+    pre = "|".join(re.escape(p) for p in prefixes)
+    return re.compile(rf"\b(?:{pre})\W{{0,3}}(?:{alt})\b", re.I)
 
 
 def question_refused(heard: str) -> bool:

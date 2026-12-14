@@ -45,7 +45,7 @@ ncpu = 2
 
 [assistant]
 name = "Iris"
-aliases = ["iris", "irus", "irys", "iras", "irish"]   # spellings speech-to-text uses for the name
+aliases = ["iris", "irus", "irys", "iras"]   # spellings speech-to-text uses for the name; the transcript must say "hey <name>"
 instructions_file = ""                 # replace the built-in instructions (irisrf/prompt.py)
 extra_instructions = ""
 web_search = true                      # used where the backend has it (xAI realtime, Anthropic)

@@ -69,7 +69,7 @@ class Wake:
 class Assistant:
     name: str = "Iris"
     # How speech-to-text may spell the name. Nothing is transmitted unless one of these is in the transcript.
-    aliases: list[str] = field(default_factory=lambda: ["iris", "irus", "irys", "iras", "irish"])
+    aliases: list[str] = field(default_factory=lambda: ["iris", "irus", "irys", "iras"])
     instructions_file: str = ""        # replace the built-in instructions entirely (see irisrf/prompt.py)
     extra_instructions: str = ""       # appended to the built-in instructions
     web_search: bool = True            # where the backend supports it

@@ -241,7 +241,7 @@ def test_pipeline_skips_model_without_name():
 
 def test_pipeline_slow_and_accept_text():
     slow = threading.Event()
-    b = PipelineBackend(FakeSTT("iris, weather?"), FakeLLM("SKIP", delay=0.3), FakeSpeaker())
+    b = PipelineBackend(FakeSTT("hey iris, weather?"), FakeLLM("SKIP", delay=0.3), FakeSpeaker())
     ans = b.ask(tone(1.0), ctx(on_slow=slow.set, slow_s=0.05, accept_text=lambda t: t != "SKIP"))
     assert slow.is_set() and ans.text == "SKIP" and len(ans.audio) == 0
 
