@@ -26,8 +26,8 @@ repository) rather than in a public issue. We will reply as soon as we can.
   7 days; changing the password or the TOTP secret signs everyone out. Each code works once.
 - 5 failed sign-ins from one address in 15 minutes lock that address for 15 minutes; 20 from all addresses together
   lock sign-in for everyone for 15 minutes. Every sign-in, good or bad, is written to the log.
-- HTTP Basic auth (for scripts) works only on direct connections and only without TOTP: a request that came through
-  a proxy or tunnel must use the sign-in page. Cross-site POSTs are refused; pages can't be framed.
+- HTTP Basic auth (for scripts) is off by default (`[web] basic_auth`); when on, it works only on direct connections
+  and only without TOTP: a request that came through a proxy or tunnel must use the sign-in page. Cross-site POSTs are refused; pages can't be framed.
 - On its own the page is plain HTTP for your **LAN**. Never forward port 8090. For remote access use a VPN
   (WireGuard, Tailscale) or a tunnel with TLS (Cloudflare Tunnel) **and** an access layer in front of it
   (Cloudflare Access, with only your operators' accounts allowed), plus TOTP. The page can transmit (self-introduction)

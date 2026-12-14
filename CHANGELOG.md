@@ -7,6 +7,8 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ### Changed
 - The sign-in page says "Sign in to IrisRF" and shows nothing about the station.
+- HTTP Basic auth is off by default (`[web] basic_auth = true` turns it back on for scripts): a browser that
+  remembered the old password box skipped the sign-in page.
 
 ## [0.1.5] - 2026-12-14
 

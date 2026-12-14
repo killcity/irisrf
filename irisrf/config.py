@@ -59,6 +59,7 @@ class Web:
     password_file: str = ""
     totp_env: str = "IRISRF_WEB_TOTP"      # authenticator (TOTP) secret: sign-in then also asks for the code
     totp_file: str = ""                    # make one with `irisrf totp`
+    basic_auth: bool = False               # also accept HTTP Basic auth (scripts; direct connections, no TOTP only)
 
 
 @dataclass

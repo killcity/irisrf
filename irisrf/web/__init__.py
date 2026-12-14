@@ -3,8 +3,9 @@
 The page polls /api/state every 2 s; settings are POSTed to /api/settings and take effect at the next transmission.
 
 Sign-in: /login (password, and an authenticator code when ``[web] totp_file`` is set) gives a signed session cookie
-(auth.py). HTTP Basic auth still works for scripts, but only for direct connections: a request that came through a
-proxy or tunnel (it carries Cf-Connecting-IP / X-Forwarded-For) must use the sign-in page, so the code is always asked.
+(auth.py). HTTP Basic auth is off unless ``[web] basic_auth = true`` (browsers keep sending a remembered Basic
+password, which would skip the sign-in page), and even then only on direct connections without TOTP: a request that
+came through a proxy or tunnel (Cf-Connecting-IP / X-Forwarded-For) must use the sign-in page.
 """
 
 from __future__ import annotations
@@ -76,7 +77,7 @@ def start(api: Api, bind: str, port: int, user: str) -> ThreadingHTTPServer:
                 if u:
                     return u
             h = self.headers.get("Authorization", "")
-            if h.startswith("Basic ") and not self._proxied() and not opt("totp_secret"):
+            if h.startswith("Basic ") and opt("basic_auth", False) and not self._proxied() and not opt("totp_secret"):
                 try:
                     given = base64.b64decode(h[6:]).decode(errors="replace")
                 except Exception:
@@ -223,6 +224,9 @@ class EngineApi:
     def totp_secret(self) -> str | None:
         from ..config import secret
         return secret(self.engine.cfg.web, "totp", required=False) or None
+
+    def basic_auth(self) -> bool:
+        return bool(self.engine.cfg.web.basic_auth)
 
     def session_key_path(self) -> str:
         return self.engine.cfg.data("web-session.key")

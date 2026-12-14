@@ -38,6 +38,7 @@ port = 8090
 user = "admin"
 password_env = "IRISRF_WEB_PASSWORD"
 password_file = "/run/secrets/web_password"
+# basic_auth = false                    # HTTP Basic auth for scripts (direct connections only, never with TOTP)
 # totp_file = "/run/secrets/web_totp"   # authenticator code at sign-in: make it with `irisrf totp secrets/web_totp`
 
 [wake]

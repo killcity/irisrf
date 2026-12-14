@@ -21,6 +21,11 @@ class PwApi(DemoApi):
         return "s3cret"
 
 
+class BasicApi(PwApi):
+    def basic_auth(self):
+        return True
+
+
 def get(url, auth=None, data=None):
     req = urllib.request.Request(url, data=data)
     if auth:
@@ -43,7 +48,7 @@ def server():
 
 
 def test_password_required(server):
-    url = server(PwApi(DemoSource()))
+    url = server(BasicApi(DemoSource()))
     status, ctype, body = get(url + "/")                       # not signed in: sent to the sign-in page
     assert status == 200 and b"Sign in to" in body and b"<title>IrisRF</title>" not in body
     with pytest.raises(urllib.error.HTTPError) as e:
@@ -99,12 +104,20 @@ def test_sign_in_page_session_and_sign_out(server, monkeypatch):
 
 def test_through_a_tunnel_cookie_is_secure_and_basic_auth_is_refused(server, monkeypatch):
     monkeypatch.setattr(web.time, "sleep", lambda s: None)
-    url = server(PwApi(DemoSource()))
+    url = server(BasicApi(DemoSource()))
     cf = {"Cf-Connecting-IP": "203.0.113.7", "X-Forwarded-Proto": "https"}
     basic = "Basic " + base64.b64encode(b"admin:s3cret").decode()
     assert raw(url + "/api/state", headers={**cf, "Authorization": basic})[0] == 401
     st, h, _ = sign_in(url, headers=cf)
     assert st == 303 and "; Secure" in h["Set-Cookie"] and "Strict-Transport-Security" in h
+
+
+def test_basic_auth_is_off_by_default(server):
+    url = server(PwApi(DemoSource()))
+    basic = "Basic " + base64.b64encode(b"admin:s3cret").decode()
+    assert raw(url + "/api/state", headers={"Authorization": basic})[0] == 401   # a remembered browser password
+    st, h, _ = raw(url + "/", headers={"Authorization": basic})
+    assert st == 303 and h["Location"] == "/login"
 
 
 def test_lockout_after_five_failures(server, monkeypatch):
