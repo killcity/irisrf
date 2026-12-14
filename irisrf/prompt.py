@@ -83,6 +83,10 @@ def base_instructions(cfg: Config, web_search: bool, stats_tool: bool = False) -
         text += "\n" + STATS_LINE.format(who=who).rstrip()
         if cfg.stats.say_callsigns:
             text += "\n- You may name the most heard callsigns and their talk time from that tool, nothing else about them."
+    if cfg.feedback.enabled:
+        text += ("\n- If someone reports a problem with you, or asks for a change or something new (\"make a note\", "
+                 "\"pass this on\", \"I have a suggestion\"), save it with the note_feedback tool in their words, then "
+                 "confirm in one short sentence. Don't promise a fix or a date.")
     if a.role:
         text += f"\n- On this frequency people also call you {a.role}."
     if a.former_name:

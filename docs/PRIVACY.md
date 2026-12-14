@@ -16,6 +16,7 @@ Nothing is uploaded anywhere except to the AI provider you chose, and only as de
 |---|---|---|---|
 | The node's recordings of every keyup | node `archive_dir` | `node.keep_recordings_s` (15 min by default), then deleted | everyone's audio |
 | Activity log | `activity.jsonl` | until you delete it (the page reads the last 5000 lines) | per transmission: time, length, wake score, outcome. **Words only for questions asked of the assistant** (what it heard and what it answered) |
+| Requests | `feedback.jsonl` | until an admin deletes them (Requests tab) | what someone asked the assistant to note (a problem or a wish), in their words, their callsign if they gave it, and the time. At most 20 a day. `[feedback] enabled = false` turns it off |
 | Callsign statistics | `calls.jsonl` | until you delete it | per transmission: time, length, callsigns heard. The transcript is thrown away at once |
 | Answer audio | `history/` | the last 40 | the assistant's own answers |
 | Settings, log | `settings.json`, `irisrf.log` | log rotates at 5 MB | settings include the station and licensee callsigns and the optional operator name; the log has questions and answers |

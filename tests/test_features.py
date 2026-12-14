@@ -216,7 +216,7 @@ def test_repeater_stats_counts_and_privacy():
 def test_engine_offers_the_stats_tool(make):  # noqa: F811
     eng = make()
     names = [t.name for t in eng.backend.extra_tools]
-    assert names == ["repeater_stats"]
+    assert names == ["repeater_stats", "note_feedback"]
     assert eng.backend.extra_tools[0].run({"period": "today"})["period"] == "today"
 
 
@@ -303,3 +303,34 @@ def test_repeater_id_is_logged_and_does_not_end_a_quiet_spell(make, tmp_path):  
     eng.recs[:] = [{"t": now - 3600, "secs_rx": 5}, eng.recs[-1]]   # a person an hour ago, the ID just now
     eng.settings.update(on_air_windows=[["00:00", "24:00"]], on_air_days=list(range(7)))
     assert eng.maybe_announce(now)                                  # the ID alone doesn't break the quiet
+
+
+# ---------------------------------------------------------------- requests left on the air
+def test_feedback_box_notes_limits_and_updates(tmp_path):
+    from irisrf import functions
+    from irisrf.feedback import FeedbackBox
+    logged = []
+    box = FeedbackBox(str(tmp_path / "feedback.jsonl"), max_per_day=3, current=lambda: "2026121419410670",
+                      log=lambda *a: logged.append(" ".join(map(str, a))))
+    r = functions.call(box.tool(), '{"text": "Give the weather in Celsius too", "callsign": "kc1 ruj"}')
+    assert r["saved"] and "don't promise" in r["note"]
+    item = box.listing()[0]
+    assert item["text"] == "Give the weather in Celsius too" and item["callsign"] == "KC1 RUJ"
+    assert item["transmission"] == "2026121419410670" and item["status"] == "open" and "request noted" in logged[0]
+    assert functions.call(box.tool(), {"text": "   "}) == {"error": "nothing to note"}
+    assert len(box.add("x" * 2000)["note"]) and len(box.listing()[0]["text"]) == 500
+    box.add("third")
+    assert "full for today" in box.add("fourth")["error"]                      # at most max_per_day a day
+    assert "saved" in box.add("next day", now=time.time() + 2 * 86400)
+    assert box.update(item["id"], status="done") and [i for i in box.listing() if i["id"] == item["id"]][0]["status"] == "done"
+    assert box.update(item["id"], delete=True) and all(i["id"] != item["id"] for i in box.listing())
+    assert not box.update("nope", status="done")
+
+
+def test_feedback_tool_is_offered_and_explained(make):  # noqa: F811
+    eng = make()
+    assert any(t.name == "note_feedback" for t in eng.backend.extra_tools)
+    assert "note_feedback" in eng._base and "Don't promise a fix" in eng._base
+    c = config.Config()
+    c.feedback.enabled = False
+    assert "note_feedback" not in prompt.base_instructions(c, web_search=False)

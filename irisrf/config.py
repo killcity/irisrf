@@ -190,6 +190,13 @@ class Stats:
 
 
 @dataclass
+class Feedback:
+    """Requests and problem reports people leave on the air ("Hey Iris, make a note: ..."), listed on the web page."""
+    enabled: bool = True
+    max_per_day: int = 20
+
+
+@dataclass
 class Config:
     station: Station = field(default_factory=Station)
     node: Node = field(default_factory=Node)
@@ -205,6 +212,7 @@ class Config:
     usage: Usage = field(default_factory=Usage)
     capture: Capture = field(default_factory=Capture)
     stats: Stats = field(default_factory=Stats)
+    feedback: Feedback = field(default_factory=Feedback)
     data_dir: str = "/data"
     debug: bool = False
     backend: dict[str, Any] = field(default_factory=lambda: {"type": "xai_realtime"})
@@ -238,7 +246,8 @@ def load(path: str | os.PathLike | None) -> Config:
     cfg = Config()
     classes = {"station": Station, "node": Node, "ami": Ami, "web": Web, "wake": Wake, "assistant": Assistant,
                "limits": Limits, "ack": Ack, "tracker": Tracker, "announce": Announce, "on_air": OnAir,
-               "usage": Usage, "capture": Capture, "stats": Stats}
+               "usage": Usage, "capture": Capture, "stats": Stats,
+               "feedback": Feedback}
     for k, v in raw.items():
         if k in classes:
             setattr(cfg, k, _fill(classes[k], v, k))

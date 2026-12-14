@@ -100,6 +100,10 @@ quiet_min = 15                         # only after no one was heard for this ma
 greeting = ""                          # opens the introduction, e.g. "Welcome to the Anytown repeater!"
 chime = true                           # the acknowledgement sound first
 
+[feedback]                             # "Hey Iris, make a note: ..." requests, listed on the Requests tab
+enabled = true
+max_per_day = 20
+
 [usage]                                # the usage meter (Stats tab)
 provider = true                        # show provider account usage once an admin key is entered on the web page
 refresh_min = 15                       # how often provider figures are fetched

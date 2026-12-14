@@ -56,6 +56,7 @@ def start(api: Api, bind: str, port: int, user: str) -> ThreadingHTTPServer:
     access = opt("access")
     passkeys = opt("passkeys")
     users = opt("users")
+    feedback = opt("feedback")
     public_url = (opt("public_url") or "").rstrip("/")
     seen: dict[str, float] = {}   # Access users: log each one at most once an hour
 
@@ -360,6 +361,9 @@ def start(api: Api, bind: str, port: int, user: str) -> ThreadingHTTPServer:
                 return self._send(200, json.dumps({"available": passkeys is not None,
                                                    "site": passkeys.origin if passkeys else None,
                                                    "passkeys": passkeys.listing(me) if passkeys else []}))
+            if self.path == "/api/feedback":
+                return self._send(200, json.dumps({"available": feedback is not None,
+                                                   "items": feedback.listing() if feedback else []}))
             if self.path == "/api/users":
                 if self._who()[1] != "admin":
                     return self._send(403, json.dumps({"error": "admins only"}))
@@ -396,6 +400,19 @@ def start(api: Api, bind: str, port: int, user: str) -> ThreadingHTTPServer:
             name, role = self._who()
             if self.path.startswith("/api/passkeys/"):
                 return self._passkey_admin(name)          # everyone manages their own passkeys
+            if self.path == "/api/feedback/update":
+                if role != "admin":
+                    return self._send(403, json.dumps({"error": "admins only"}))
+                if feedback is None:
+                    return self._send(404, json.dumps({"error": "not available"}))
+                try:
+                    b = self._json_body()
+                except ValueError:
+                    return self._send(400, json.dumps({"error": "bad request"}))
+                ok = feedback.update(str(b.get("id", "")), b.get("status"), bool(b.get("delete")))
+                if ok:
+                    note(f"web: request {'deleted' if b.get('delete') else 'marked ' + str(b.get('status'))} by {name}")
+                return self._send(200 if ok else 404, json.dumps({"ok": ok}))
             if self.path.startswith("/api/users/"):
                 if role != "admin":
                     return self._send(403, json.dumps({"error": "admins only"}))
@@ -460,6 +477,9 @@ class EngineApi:
             return None
         from .access import AccessVerifier
         return AccessVerifier(w.access_team_domain, w.access_aud, dict(w.access_users))
+
+    def feedback(self):
+        return getattr(self.engine, "feedback", None)
 
     def users(self):
         from .users import Users

@@ -5,6 +5,14 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.16] - 2026-12-14
+
+### Added
+- Requests from the air: "Hey Iris, make a note: ..." (a problem, a wish, a wrong answer) is saved with the
+  `note_feedback` tool in the person's words, with their callsign if they gave it, and confirmed in one short line
+  without promising a fix. A new Requests tab lists them; admins mark them done or delete them. At most 20 a day,
+  500 characters each (`[feedback]` in the config).
+
 ## [0.1.15] - 2026-12-14
 
 ### Fixed

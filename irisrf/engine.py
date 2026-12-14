@@ -86,6 +86,13 @@ class Engine:
             from .stats import stats_tool
             self.backend.extra_tools = [t for t in getattr(self.backend, "extra_tools", []) if t.name != "repeater_stats"]
             self.backend.extra_tools.append(stats_tool(self, cfg.stats.say_callsigns))
+        self.feedback = None
+        if cfg.feedback.enabled:
+            from .feedback import FeedbackBox
+            self.feedback = FeedbackBox(cfg.data("feedback.jsonl"), cfg.feedback.max_per_day,
+                                        current=lambda: self._chirped.get("current"), log=self.log)
+            self.backend.extra_tools = [t for t in getattr(self.backend, "extra_tools", []) if t.name != "note_feedback"]
+            self.backend.extra_tools.append(self.feedback.tool())
         self._base = prompt.base_instructions(cfg, cfg.assistant.web_search and self.backend.supports_web_search,
                                               stats_tool=cfg.stats.tool)
         lim, st = cfg.limits, cfg.station

@@ -512,3 +512,24 @@ def test_invite_an_operator_end_to_end(server, tmp_path, monkeypatch):
     inv = json.loads(raw(url + "/api/users", headers=admin)[2])["invites"][0]
     assert raw(url + "/api/users/cancel", json.dumps({"id": inv["id"]}).encode(), admin)[0] == 200
     assert raw(url + "/invite/" + j["link"].rsplit("/", 1)[1], headers=t)[0] == 410
+
+
+def test_requests_list_for_everyone_changes_for_admins(server, tmp_path, cf_keys):
+    from irisrf.feedback import FeedbackBox
+    good, _, jwks = cf_keys
+    box = FeedbackBox(str(tmp_path / "feedback.jsonl"))
+    box.add("You cut me off earlier", "KC1ABC")
+
+    class Api(SsoApi):
+        def feedback(self):
+            return box
+    url = server(Api(DemoSource(), make_verifier(jwks)))
+    cf = {"Cf-Connecting-IP": "203.0.113.7", "Sec-Fetch-Site": "same-origin", "Content-Type": "application/json"}
+    op = {**cf, "Cf-Access-Jwt-Assertion": cf_token(good)}
+    admin = {**cf, "Cf-Access-Jwt-Assertion": cf_token(good, email="boss@example.com")}
+    items = json.loads(raw(url + "/api/feedback", headers=op)[2])["items"]
+    assert items[0]["text"] == "You cut me off earlier" and items[0]["callsign"] == "KC1ABC"
+    body = json.dumps({"id": items[0]["id"], "status": "done"}).encode()
+    assert raw(url + "/api/feedback/update", body, op)[0] == 403
+    assert raw(url + "/api/feedback/update", body, admin)[0] == 200 and box.listing()[0]["status"] == "done"
+    assert raw(url + "/api/feedback", headers={"Cf-Connecting-IP": "203.0.113.7"})[0] == 403   # not signed in
