@@ -92,7 +92,7 @@ days = [0, 1, 2, 3, 4, 5, 6]           # Monday = 0
 [announce]                             # self-introductions (inside the on-air hours); also changeable on the web page
 enabled = false
 every_min = 120
-quiet_min = 15                         # only after nothing was heard for this many minutes
+quiet_min = 15                         # only after no one was heard for this many minutes (a Morse ID doesn't count)
 greeting = ""                          # opens the introduction, e.g. "Welcome to the Anytown repeater!"
 chime = true                           # the acknowledgement sound first
 

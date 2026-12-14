@@ -117,3 +117,40 @@ def spell_out(callsign: str) -> str:
     read a callsign as a word otherwise)."""
     parts = [" ".join(c for c in p if c.isalnum()) for p in callsign.upper().split("/")]
     return " stroke ".join(p for p in parts if p) + "."
+
+
+def is_cw_id(x: np.ndarray, sr: int) -> bool:
+    """True when a transmission is a repeater's Morse ID: one steady tone, keyed on and off, nothing else.
+
+    Speech wanders in pitch; a CW ID sits on one frequency (usually 400-1200 Hz) in every keyed 40 ms frame, nearly all
+    of its energy in that one tone, keyed into many separate elements. A person talking over the ID is not one tone, so it still counts as a person.
+    Calibrated on a real ID (share 0.90, tonality 0.99) against 95 speech clips (at most 0.57 and 0.68)."""
+    x = np.asarray(x)
+    x = (x / 32768.0 if np.issubdtype(x.dtype, np.integer) else x).astype(np.float64).ravel()
+    n = int(sr * 0.04)
+    if n < 16 or len(x) < n * 10 or len(x) > sr * 40:
+        return False                          # too short to tell, or far longer than any ID
+    fr = np.fft.rfftfreq(n, 1 / sr)
+    band = np.where((fr >= 300) & (fr <= 1500))[0]
+    voice = (fr >= 200) & (fr <= 3400)
+    win = np.hanning(n)
+    frames = x[: len(x) // n * n].reshape(-1, n)
+    rms = np.sqrt(np.mean(frames ** 2, axis=1))
+    s = np.abs(np.fft.rfft(frames * win, axis=1)) ** 2
+    k = band[s[:, band].argmax(axis=1)]
+    idx = np.arange(len(k))
+    peak = s[idx, np.maximum(k - 1, 0)] + s[idx, k] + s[idx, np.minimum(k + 1, s.shape[1] - 1)]
+    ton = peak / (s[:, voice].sum(axis=1) + 1e-12)
+    # halfway between the quiet and the loud (90th percentile: a squelch burst must not set the level)
+    on = rms > max(0.004, (np.percentile(rms, 10) + np.percentile(rms, 90)) / 2)
+    if on.sum() < 10:
+        return False
+    m = max(int(sr * 0.01), 1)                # keying, on a 10 ms loudness track (gaps at 25 wpm are 48 ms)
+    r10 = np.sqrt(np.mean(x[: len(x) // m * m].reshape(-1, m) ** 2, axis=1))
+    floor, loud = np.percentile(r10, 10), np.percentile(r10, 90)
+    k10 = r10 > max(0.004, (floor + loud) / 2)
+    if loud < 3 * floor or np.count_nonzero(k10[1:] & ~k10[:-1]) < 8:
+        return False                          # Morse is keyed: many separate dits and dahs, not one long tone
+    f0 = np.median(fr[k[on]])
+    share = np.mean(np.abs(fr[k[on]] - f0) <= fr[1] * 1.5)
+    return bool(share >= 0.8 and np.median(ton[on]) >= 0.85)

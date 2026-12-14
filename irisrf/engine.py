@@ -29,7 +29,7 @@ import numpy as np
 
 from . import archive, prompt, safety, sounds
 from .ami import Ami
-from .audio import RATE, cut_at_pause, louder, morse, read_wav, resample, spell_out, wav_bytes, write_wav
+from .audio import RATE, cut_at_pause, is_cw_id, louder, morse, read_wav, resample, spell_out, wav_bytes, write_wav
 from .backends import AskContext, Backend, make_backend, make_transcriber
 from .config import Config, secret
 from .tracker import Tracker, Verifier
@@ -285,6 +285,11 @@ class Engine:
         rec.update(secs_rx=round(dur, 1), pieces=len(paths))
         if len(paths) > 1:
             self.log(f"{len(paths)} receptions joined into one transmission ({dur:.1f}s)")
+        if is_cw_id(x, sr):
+            # the repeater's Morse ID: no person, nothing to answer or transcribe, and it doesn't end a quiet spell
+            rec.update(result="repeater ID", machine=True)
+            self.log(f"repeater ID (Morse, {dur:.1f}s): ignored")
+            return
         tw = time.time()
         t, score = self.wake.find(x, sr) if self.wake is not None else (None, 0.0)
         rec.update(wake_score=round(float(score), 3), wake=t is not None, t_wake=round(time.time() - tw, 2))
@@ -707,7 +712,8 @@ class Engine:
         """Now and then, when the frequency has been quiet a while, introduce itself (then the ID). "Play now" on
         the web page skips the schedule but still waits for a quiet moment. Returns True if it played."""
         now = time.time() if now is None else now
-        last_rx = max([r.get("t", 0) + r.get("secs_rx", 0) for r in self.recs[-20:]] or [0])
+        # only people end a quiet spell: the repeater's own ID doesn't
+        last_rx = max([r.get("t", 0) + r.get("secs_rx", 0) for r in self.recs[-20:] if not r.get("machine")] or [0])
         if self._announce.get("force"):
             if now < self.conv["played"] + 1 or now - last_rx < 5 or self._rx_busy():
                 return False

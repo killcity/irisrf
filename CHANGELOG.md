@@ -5,6 +5,12 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.11] - 2026-12-14
+
+### Changed
+- The repeater's Morse ID is recognised (one steady, keyed tone) and logged as "repeater ID": it no longer ends a
+  quiet spell, so self-introductions can play between IDs. It is never answered, transcribed or taken as a follow-up.
+
 ## [0.1.10] - 2026-12-14
 
 ### Fixed

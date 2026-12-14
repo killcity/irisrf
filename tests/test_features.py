@@ -246,3 +246,60 @@ def test_realtime_session_lists_extra_tools():
 
 def test_tone_helper_still_works():
     assert len(tone(0.5)) == 4000
+
+
+# ---------------------------------------------------------------- the repeater's Morse ID
+def _noisy(x, level=0.01, seed=1):
+    x = x / 32768.0 if np.issubdtype(np.asarray(x).dtype, np.integer) else x
+    return x + np.random.default_rng(seed).normal(0, level, len(x))
+
+
+def _speechlike(secs=6.0, sr=8000, seed=2):
+    """Voiced syllables: a harmonic sound whose pitch wanders, with formant-ish weights, between short gaps."""
+    rng = np.random.default_rng(seed)
+    t = np.arange(int(secs * sr)) / sr
+    f0 = 120 + 40 * np.sin(2 * np.pi * 0.7 * t) + 25 * np.sin(2 * np.pi * 3.1 * t)
+    ph = 2 * np.pi * np.cumsum(f0) / sr
+    weights = [1, .8, .9, 1.2, .7, .5, .6, .4, .3, .25, .2, .15]
+    y = sum(w * np.sin((h + 1) * ph + rng.uniform(0, 6)) for h, w in enumerate(weights))
+    env = (np.sin(2 * np.pi * 3.5 * t) > -0.3).astype(float)
+    return 0.05 * y * env
+
+
+def test_morse_id_is_recognised_and_people_are_not():
+    from irisrf.audio import is_cw_id, morse
+    for wpm, hz in ((15, 700), (20, 700), (22, 1000), (25, 500)):
+        assert is_cw_id(_noisy(morse("W1RKZ", wpm=wpm, tone=hz, amp=0.3)), 8000), (wpm, hz)
+    ident = morse("W1RKZ", wpm=18, tone=700, amp=0.3)
+    assert ident.dtype == np.int16
+    assert is_cw_id(ident, 8000)                                    # int16 samples, as read_wav gives them
+    burst = _noisy(morse("W1RKZ", wpm=18, tone=700, amp=0.1))
+    burst[:400] += np.random.default_rng(3).normal(0, 0.4, 400)    # a squelch burst louder than the ID
+    assert is_cw_id(burst, 8000)
+    speech = _speechlike()
+    assert not is_cw_id(speech, 8000)
+    cw = morse("W1RKZ", wpm=18, tone=700, amp=0.15) / 32768.0
+    over = speech[: len(cw)] + cw                                   # someone talking over the ID: a person
+    assert not is_cw_id(over, 8000)
+    assert not is_cw_id(_noisy(np.zeros(8000 * 5), 0.02), 8000)    # hiss
+    assert not is_cw_id(_noisy(tone(5.0)), 8000)                            # one long unkeyed tone isn't Morse
+    assert not is_cw_id(morse("E", wpm=20, tone=700), 8000)         # too short to tell
+
+
+def test_repeater_id_is_logged_and_does_not_end_a_quiet_spell(make, tmp_path):  # noqa: F811
+    from irisrf import archive
+    from irisrf.audio import morse, write_wav
+    eng = make()
+    key = time.strftime("%Y%m%d%H%M%S", time.gmtime()) + "00"
+    p = str(tmp_path / f"{key}.wav")
+    write_wav(p, _noisy(morse("W1RKZ", wpm=18, tone=700, amp=0.3)) * 32767)
+    eng.handle([p], key)
+    assert eng.recs[-1]["result"] == "repeater ID" and eng.recs[-1]["machine"]
+    assert not eng.backend.calls if hasattr(eng.backend, "calls") else True
+
+    eng.settings.update(announce=True, announce_every_min=30, announce_quiet_min=10)
+    now = archive.key_time(key) + 30
+    eng._announce["last"] = now - 3600
+    eng.recs[:] = [{"t": now - 3600, "secs_rx": 5}, eng.recs[-1]]   # a person an hour ago, the ID just now
+    eng.settings.update(on_air_windows=[["00:00", "24:00"]], on_air_days=list(range(7)))
+    assert eng.maybe_announce(now)                                  # the ID alone doesn't break the quiet
