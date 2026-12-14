@@ -72,8 +72,13 @@ class DemoSource:
         self.tracker = _Tracker(now)
         self.conv = {"until": 0.0, "history": [], "played": 0.0, "last": 0.0}
         self.settings = {"enabled": True, "voice": "iris", "id_style": "voice", "tx_gain": 1.6, "threshold": 0.5,
-                         "context_s": 300.0, "follow_s": 0.0, "rate_max": 15, "max_reply_s": 45.0, "ack": True,
-                         "ack_sound": "bell_soft"}
+                         "context_s": 300.0, "follow_s": 30.0, "rate_max": 15, "max_reply_s": 45.0, "ack": True,
+                         "ack_sound": "bell_soft", "announce": True, "announce_every_min": 120.0,
+                         "announce_quiet_min": 15.0, "announce_windows": [["08:00", "12:00"], ["16:00", "21:00"]],
+                         "announce_days": [0, 1, 2, 3, 4, 5, 6],
+                         "announce_greeting": "Welcome to the Anytown repeater!", "announce_role": "the club's helper",
+                         "demo_capture": False, "wake_capture": False}
+        self._played = now - 5400
         self.hist_dir = tempfile.mkdtemp(prefix="irisrf-demo-")
         for sid in sounds.ids():
             write_wav(os.path.join(self.hist_dir, f"ack_{sid}.wav"), sounds.make(sid))
@@ -118,6 +123,12 @@ class DemoSource:
     def voices(self) -> list[dict]:
         return VOICES
 
+    def announce_info(self) -> dict:
+        from .engine import Engine
+        info = Engine.announce_text(self)   # the same wording as a running station
+        return {"text": info, "in_schedule": Engine.announce_in_schedule(self),
+                "last": time.strftime("%a %H:%M", time.localtime(self._played)), "pending": False}
+
 
 class DemoApi:
     def __init__(self, src: DemoSource):
@@ -138,6 +149,9 @@ class DemoApi:
 
     def password(self) -> None:
         return None
+
+    def announce_now(self) -> dict:
+        return {"ok": True}
 
 
 def serve(port: int = 8090, bind: str = "127.0.0.1") -> None:

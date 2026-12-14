@@ -47,7 +47,11 @@ TOPICS = [("Weather", r"weather|temperature|rain|snow|forecast|wind|storm|cold|w
           ("Testing", r"test|hear me|there\?|are you there|still there|radio check")]
 
 SETTING_LIMITS = {"tx_gain": (1.0, 2.5), "threshold": (0.05, 0.95), "context_s": (0, 900), "follow_s": (0, 60),
-                  "rate_max": (1, 20), "max_reply_s": (10, 60)}
+                  "rate_max": (1, 20), "max_reply_s": (10, 60), "announce_every_min": (15, 720),
+                  "announce_quiet_min": (3, 60)}
+BOOL_SETTINGS = ("enabled", "ack", "announce", "demo_capture", "wake_capture")
+HHMM = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
+WAKECAP_LABELS = ("wake", "missed", "false_wake", "near_miss", "unverified")
 
 
 def _slug(s: str) -> str:
@@ -65,24 +69,38 @@ class Engine:
         if ami is None:
             ami = Ami(cfg.ami.host, cfg.ami.port, cfg.ami.user, secret(cfg.ami, "secret"))
         self.ami = ami
-        if wake is None and cfg.wake.model:
+        if wake is None and cfg.wake.all_models():
             from .wake import WakeDetector, ensure_feature_models
             w = cfg.wake
             mel, emb = w.melspec_model, w.embedding_model
             if not (mel and emb):
                 mel, emb = ensure_feature_models(cfg.data("models"), log=self.log)
-            wake = WakeDetector(w.model, w.threshold, w.window_s, w.ncpu, mel, emb)
+            wake = WakeDetector(w.all_models(), w.threshold, w.window_s, w.ncpu, mel, emb, thresholds=w.thresholds)
         self.wake = wake
-        self.called = safety.called_regex(cfg.assistant.aliases)
+        names = cfg.assistant.all_aliases()
+        self.called = safety.called_regex(names)
+        self.bye, self.sleep = safety.bye_regex(names), safety.sleep_regex(names)
+        if cfg.stats.tool:
+            from .stats import stats_tool
+            self.backend.extra_tools = [t for t in getattr(self.backend, "extra_tools", []) if t.name != "repeater_stats"]
+            self.backend.extra_tools.append(stats_tool(self, cfg.stats.say_callsigns))
         self.base_instructions = prompt.base_instructions(cfg, cfg.assistant.web_search and
-                                                          self.backend.supports_web_search)
+                                                          self.backend.supports_web_search, stats_tool=cfg.stats.tool)
         if hasattr(self.backend, "base_instructions"):
             self.backend.base_instructions = self.base_instructions
         lim = cfg.limits
         self.settings = {"enabled": True, "voice": self.backend.voice, "id_style": cfg.station.id_style,
                          "tx_gain": lim.tx_gain, "threshold": cfg.wake.threshold, "context_s": lim.context_s,
                          "follow_s": lim.follow_s, "rate_max": lim.rate_max, "max_reply_s": lim.max_reply_s,
-                         "ack": cfg.ack.enabled, "ack_sound": cfg.ack.sound}
+                         "ack": cfg.ack.enabled, "ack_sound": cfg.ack.sound,
+                         "announce": cfg.announce.enabled, "announce_every_min": cfg.announce.every_min,
+                         "announce_quiet_min": cfg.announce.quiet_min,
+                         "announce_windows": [list(w) for w in cfg.announce.windows],
+                         "announce_days": list(cfg.announce.days), "announce_greeting": cfg.announce.greeting,
+                         "announce_role": cfg.assistant.role,
+                         "demo_capture": cfg.capture.demo, "wake_capture": cfg.capture.wake}
+        self._announce = {"last": time.time(), "played": None, "force": False}   # not right after a (re)start
+        self._wcap: dict[str, tuple] = {}   # transmissions waiting for their wake capture label
         self.answered: list[float] = []
         self._limit_said = 0.0
         self._woke: set[str] = set()        # transmissions the wake model took (the rescue skips them)
@@ -257,6 +275,10 @@ class Engine:
         tw = time.time()
         t, score = self.wake.find(x, sr) if self.wake is not None else (None, 0.0)
         rec.update(wake_score=round(float(score), 3), wake=t is not None, t_wake=round(time.time() - tw, 2))
+        if self.settings.get("wake_capture") and (t is not None or score >= self.cfg.capture.wake_near):
+            self._wcap[key] = (x, sr, t, float(score))   # labelled and saved by record() once the outcome is known
+            while len(self._wcap) > 50:
+                self._wcap.pop(next(iter(self._wcap)))
         started = archive.key_time(key)
         if started + dur < time.time() - self.cfg.limits.old_s:
             rec["result"] = "old"
@@ -296,6 +318,8 @@ class Engine:
         if archive.key_time(key) + len(x) / sr < time.time() - 30:
             return   # ended more than 30 s ago: too late to be useful
         self._woke.add(key)
+        if self.settings.get("wake_capture"):
+            self._wcap[key] = (x, sr, None, 0.0)
         self.log(f"wake word missed by the model but the transcript has it ({key}): answering")
         with self._rescue_lock:
             rec = {"id": key, "t": archive.key_time(key), "result": "no wake word", "asked": False,
@@ -372,7 +396,7 @@ class Engine:
             rec["result"] = "false trigger"
             self.log("false wake: its name isn't in the transcript: not answered")
             return
-        if safety.SLEEP.search(heard) and len(heard.split()) <= 6:
+        if self.sleep.search(heard) and len(heard.split()) <= 6:
             conv["until"] = conv["last"] = 0.0
             conv["history"] = []
             rec["result"] = "sleep word"
@@ -397,13 +421,18 @@ class Engine:
             self.log(f"answer cut at {len(audio) / RATE:.1f}s")
         secs = self.transmit(audio)
         rec.update(result="answered", transmitted=True, secs_tx=round(secs, 1), audio=self.save_history(rec["id"]))
+        if self.settings.get("demo_capture"):
+            try:
+                self.save_demo(rec["id"], q, heard, text)
+            except Exception as e:
+                self.log("demo capture failed:", repr(e)[:100])
         self.answered.append(time.time())
         del self.answered[:-100]
         conv["played"] = time.time() + secs + 1.0
         self.log(f"transmitting {secs:.1f}s")
         conv["history"] = (conv["history"] + [f"Radio user: {heard}", f"You: {text}"])[-12:]
         conv["last"] = time.time()
-        if safety.BYE.search(heard):
+        if self.bye.search(heard):
             conv["until"] = conv["last"] = 0.0
             conv["history"] = []
             self.log("conversation ended")
@@ -421,8 +450,23 @@ class Engine:
         for k, v in d.items():
             if k not in new:
                 continue
-            if k in ("enabled", "ack"):
+            if k in BOOL_SETTINGS:
                 new[k] = bool(v)
+            elif k == "announce_windows":
+                ws = []
+                for w in list(v)[:6]:
+                    a, b = str(w[0]), str(w[1])
+                    if not (HHMM.fullmatch(a) and (HHMM.fullmatch(b) or b == "24:00")) or a == b:
+                        raise ValueError("times must be HH:MM and a window can't start and end at the same time")
+                    ws.append([a, b])
+                new[k] = ws
+            elif k == "announce_days":
+                new[k] = sorted({int(d) for d in v if 0 <= int(d) <= 6})
+            elif k in ("announce_greeting", "announce_role"):
+                txt = re.sub(r"[\x00-\x1f]", " ", str(v)).strip()
+                if len(txt) > (300 if k == "announce_greeting" else 60):
+                    raise ValueError("too long")
+                new[k] = txt
             elif k == "voice":
                 if not re.fullmatch(r"[A-Za-z0-9_.-]{1,40}", str(v)):
                     raise ValueError("bad voice")
@@ -469,6 +513,10 @@ class Engine:
 
     # ---------------------------------------------------------------- activity (charts) and history (playback)
     def record(self, rec: dict) -> None:
+        try:
+            self.wake_capture(rec)
+        except Exception as e:
+            self.log("wake capture failed:", repr(e)[:120])
         self.recs.append(rec)
         del self.recs[:-5000]
         with open(self.cfg.data("activity.jsonl"), "a") as f:
@@ -492,6 +540,140 @@ class Engine:
         for old in sorted(os.listdir(self.hist_dir))[:-40]:
             os.remove(os.path.join(self.hist_dir, old))
         return name
+
+    # ---------------------------------------------------------------- private captures (off by default)
+    def save_demo(self, rid: str, q: np.ndarray, heard: str, text: str) -> None:
+        """Demo capture: the question as received and the answer as transmitted (private; never on the web page)."""
+        d = self.cfg.data("demo")
+        os.makedirs(d, exist_ok=True)
+        write_wav(os.path.join(d, f"{rid}-q.wav"), np.asarray(q, np.int16))
+        shutil.copyfile(self._play("reply.wav"), os.path.join(d, f"{rid}-a.wav"))
+        with open(os.path.join(d, "index.jsonl"), "a") as f:
+            f.write(json.dumps({"id": rid, "time": time.strftime("%F %T"), "heard": heard, "answer": text}) + "\n")
+        self.log("demo capture: saved", rid)
+
+    def wake_capture(self, rec: dict) -> None:
+        """Wake word training data from the air, labelled by what happened next (docs/WAKEWORD.md):
+        wake = the model fired and the transcript has the wake phrase; missed = the model missed it, the transcript
+        rescue caught it (the most useful ones); false_wake = the model fired, no wake phrase; near_miss = scored at
+        least capture.wake_near without firing (listen before using); unverified = fired but never checked."""
+        item = self._wcap.pop(rec.get("id"), None)
+        if item is None or not self.settings.get("wake_capture"):
+            return
+        x, sr, t, score = item
+        heard = rec.get("heard") or ""
+        if rec.get("rescued"):
+            label = "missed"
+        elif rec.get("wake"):
+            label = ("false_wake" if rec.get("result") == "false trigger" else
+                     "wake" if self.called.search(heard) else "unverified")
+        else:
+            label = "near_miss"
+        cap = self.cfg.capture
+        n, start = len(x), 0.0
+        if n > cap.wake_max_s * sr:
+            if t is not None:
+                a = max(0, int((t - cap.wake_max_s + 5) * sr))
+                x, start = x[a:a + int(cap.wake_max_s * sr)], a / sr
+            else:
+                h = int(cap.wake_max_s / 2 * sr)
+                x, start = np.concatenate([x[:h], np.zeros(sr // 2, np.int16), x[-h:]]), None
+        d = os.path.join(self.cfg.data("wakecap"), label)
+        os.makedirs(d, exist_ok=True)
+        write_wav(os.path.join(d, f"{rec['id']}.wav"), np.asarray(x, np.int16), sr)
+        with open(os.path.join(self.cfg.data("wakecap"), "index.jsonl"), "a") as f:
+            f.write(json.dumps({"id": rec["id"], "time": time.strftime("%F %T", time.localtime(rec.get("t") or time.time())),
+                                "label": label, "score": round(score, 3),
+                                "wake_end_s": None if t is None or start is None else round(t - start, 2),
+                                "clip_start_s": start, "secs_rx": round(n / sr, 1), "sr": sr,
+                                "result": rec.get("result"), "heard": heard[:300]}) + "\n")
+        for old in sorted(os.listdir(d))[:-max(1, int(cap.wake_keep))]:
+            os.remove(os.path.join(d, old))
+        self.log(f"wake capture: {label} ({score:.2f}) {rec['id']}")
+
+    # ---------------------------------------------------------------- self-introductions
+    def announce_text(self) -> str:
+        st, a = self.settings, self.cfg.assistant
+        phrase = self.cfg.wake.all_phrases()[-1]   # the newest phrase when there are several
+        greet, role = str(st.get("announce_greeting") or "").strip(), str(st.get("announce_role") or "").strip()
+        text = ((greet + " ") if greet else "") + (
+            f"I'm {a.name}" + (f", {role}" if role else "") + f". To ask me something, key up and say {phrase}, then "
+            "your question: weather, news, ham radio questions, callsign lookups and more.")
+        if float(st["follow_s"]) > 0:   # conversation mode: how it carries on and how to end it
+            text += f" After I answer, you can keep talking without saying {phrase}. When you're done, say goodbye, {a.name}."
+        return text
+
+    def announce_in_schedule(self, now: float | None = None) -> bool:
+        """On one of the chosen days and inside one of the time windows (a window may run past midnight)."""
+        lt = time.localtime(time.time() if now is None else now)
+        m, days = lt.tm_hour * 60 + lt.tm_min, self.settings.get("announce_days") or []
+        for a, b in self.settings.get("announce_windows") or []:
+            s0, e0 = int(a[:2]) * 60 + int(a[3:]), int(b[:2]) * 60 + int(b[3:])
+            if s0 < e0 and s0 <= m < e0 and lt.tm_wday in days:
+                return True
+            if s0 > e0 and ((m >= s0 and lt.tm_wday in days) or (m < e0 and (lt.tm_wday - 1) % 7 in days)):
+                return True
+        return False
+
+    def announce_info(self) -> dict:
+        last = self._announce.get("played")
+        return {"text": self.announce_text(), "in_schedule": self.announce_in_schedule(),
+                "last": time.strftime("%a %H:%M", time.localtime(last)) if last else None,
+                "pending": bool(self._announce.get("force"))}
+
+    def announce_now(self) -> dict:
+        self._announce["force"] = True
+        self.log("self-introduction requested from the web page: plays at the next quiet moment")
+        return {"ok": True}
+
+    def _rx_busy(self) -> bool:
+        """The node is hearing someone right now (keyed, not yet unkeyed)."""
+        import glob
+        try:
+            fs = sorted(glob.glob(os.path.join(self.cfg.node.archive_dir, "*.txt")))
+            with open(fs[-1]) as f:
+                last = f.read().strip().splitlines()[-1]
+            return ",RXKEY," in last + ","
+        except Exception:
+            return False
+
+    def maybe_announce(self, now: float | None = None) -> bool:
+        """Now and then, when the frequency has been quiet a while, introduce itself (then the ID). "Play now" on
+        the web page skips the schedule but still waits for a quiet moment. Returns True if it played."""
+        now = time.time() if now is None else now
+        last_rx = max([r.get("t", 0) + r.get("secs_rx", 0) for r in self.recs[-20:]] or [0])
+        if self._announce.get("force"):
+            if now < self.conv["played"] + 1 or now - last_rx < 5 or self._rx_busy():
+                return False
+            self._announce["force"] = False
+            return self._announce_play(now)
+        st = self.settings
+        if not st.get("announce") or self.off():
+            return False
+        if now - self._announce["last"] < float(st["announce_every_min"]) * 60 or not self.announce_in_schedule(now):
+            return False
+        if now - max(last_rx, self.conv["played"]) < float(st["announce_quiet_min"]) * 60 or self._rx_busy():
+            return False   # someone has been on recently: wait for a quiet spell
+        return self._announce_play(now)
+
+    def _announce_play(self, now: float) -> bool:
+        self._announce["last"] = self._announce["played"] = now
+        try:
+            f = self.spoken_clip("announce", self.announce_text())
+            x, _ = read_wav(self._play(f))
+            secs = 0.0
+            if self.cfg.announce.chime:
+                snd = f"ack_{self.settings['ack_sound']}.wav"   # the same chime as before an answer
+                c, _ = read_wav(self._play(snd))
+                self._queue(snd, len(c) / RATE)
+                secs = len(c) / RATE
+            secs += self.transmit(x)
+            self.conv["played"] = time.time() + secs + 1.0
+            self.log(f"self-introduction on the air ({secs:.1f}s)")
+            return True
+        except Exception as e:
+            self.log("self-introduction failed:", repr(e)[:120])
+            return False
 
     def voices(self) -> list[dict]:
         if self._voice_cache is None:
@@ -518,7 +700,7 @@ class Engine:
             with open(state) as f:
                 done = set(f.read().split())
         self.backend.keep_ready()
-        wake = os.path.basename(cfg.wake.model) if self.wake else "none (transcript only)"
+        wake = ", ".join(os.path.basename(m) for m in cfg.wake.all_models()) if self.wake else "none (transcript only)"
         self.log(f"IrisRF listening on node {cfg.node.number}, backend {self.backend.name}, wake model {wake}, "
                  f"threshold {self.settings['threshold']}")
         while True:
@@ -542,6 +724,7 @@ class Engine:
                 except Exception as ex:
                     self.log("error on", key, repr(ex)[:300])
             archive.cleanup(cfg.node.archive_dir, cfg.node.keep_recordings_s, self.log)
+            self.maybe_announce()
             self.backend.keep_ready()
             if once:
                 return

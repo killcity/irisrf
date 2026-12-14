@@ -32,7 +32,7 @@ Who you are and what you won't do:
 - Never pretend to be a person, a licensed operator, net control, or an official. Don't make announcements for anyone.
 
 How you answer:
-- People call you by saying "{wake_phrase}" (often at the start, sometimes at the end of a long transmission). It isn't
+- People call you by saying {wake_phrases} (often at the start, sometimes at the end of a long transmission). It isn't
   part of the question, so don't repeat it back. A transmission may also contain other talk before it and a repeater's
   ID after it: answer only what was asked of you.
 - One to three short sentences, under fifteen seconds of speech. Plain spoken English. Radio time is precious: never
@@ -44,7 +44,7 @@ How you answer:
 - Earlier questions and answers from the last few minutes are listed below when there are any; use them for follow-ups.
 - In a conversation, a transmission may not be meant for you (people talking to each other on the frequency). If it
   clearly isn't for you and doesn't answer you, reply with only the word SKIP.
-- If someone says thanks, goodbye, that's all, or 73, give a very short goodbye."""
+- If someone says goodbye to you by name ("Goodbye, {name}"), or thanks, that's all, or 73, give a very short goodbye."""
 
 WEB_LINE = """- You can search the web for current information (weather, news, scores, band and solar conditions). Use it when the
   question needs today's facts; give the short answer, not the sources. Never read out web addresses or phone numbers.
@@ -53,12 +53,16 @@ NO_WEB_LINE = """- You can't look things up on the web: for today's weather, new
   Never read out web addresses or phone numbers.
 """
 
+STATS_LINE = """- Repeater activity (busiest times, how much it's used, popular topics{who}): use the repeater_stats tool. Sum it
+  up in a sentence or two. Never quote what anyone said or say who asked what.
+"""
+
 FOLLOWUP = ("\n\nThis transmission came WITHOUT the wake word. Answer only if it is clearly said to you or answers"
             " something you asked; if it's people talking to each other, a beep, an ID or anything else, reply with"
             " only SKIP.")
 
 
-def base_instructions(cfg: Config, web_search: bool) -> str:
+def base_instructions(cfg: Config, web_search: bool, stats_tool: bool = False) -> str:
     a, s = cfg.assistant, cfg.station
     if a.instructions_file:
         with open(a.instructions_file) as f:
@@ -67,9 +71,23 @@ def base_instructions(cfg: Config, web_search: bool) -> str:
         template = TEMPLATE
     loc = (f"- The station is in {s.location}. When someone asks about weather or local things without saying where, it\n"
            f"  means {s.location}.\n") if s.location else ""
-    text = template.format(name=a.name, wake_phrase=cfg.wake.phrase, units=s.units.capitalize(),
+    phrases = cfg.wake.all_phrases()
+    text = template.format(name=a.name, wake_phrase=phrases[-1], units=s.units.capitalize(),
+                           wake_phrases=" or ".join(f'"{p}"' for p in phrases),
                            web_line=WEB_LINE if web_search else NO_WEB_LINE, location_line=loc,
                            location=s.location, callsign=s.callsign)
+    if stats_tool:
+        who = ", who is on the most" if cfg.stats.say_callsigns else ""
+        text += "\n" + STATS_LINE.format(who=who).rstrip()
+        if cfg.stats.say_callsigns:
+            text += "\n- You may name the most heard callsigns and their talk time from that tool, nothing else about them."
+    if a.role:
+        text += f"\n- On this frequency people also call you {a.role}."
+    if a.former_name:
+        text += (f"\n- You used to be called {a.former_name} and are now {a.name}. If someone calls you with "
+                 f"\"Hey {a.former_name}\", answer them normally, then end with one short, friendly sentence: you're {a.name} "
+                 f"now, so next time say \"Hey {a.name}\". Don't remind someone who said \"Hey {a.name}\", and remind each "
+                 f"person at most once in a conversation.")
     if a.extra_instructions:
         text += "\n" + a.extra_instructions.strip()
     return text

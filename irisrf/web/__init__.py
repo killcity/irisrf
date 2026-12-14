@@ -25,6 +25,7 @@ class Api(Protocol):
     def update(self, d: dict) -> dict: ...
     def audio_path(self, name: str) -> str | None: ...
     def password(self) -> str | None: ...
+    def announce_now(self) -> dict: ...
 
 
 def start(api: Api, bind: str, port: int, user: str) -> ThreadingHTTPServer:
@@ -78,6 +79,8 @@ def start(api: Api, bind: str, port: int, user: str) -> ThreadingHTTPServer:
         def do_POST(self):
             if not self._auth():
                 return
+            if self.path == "/api/announce_now":
+                return self._send(200, json.dumps(api.announce_now()))
             if self.path == "/api/settings":
                 n = int(self.headers.get("Content-Length", "0") or 0)
                 try:
@@ -103,6 +106,9 @@ class EngineApi:
 
     def update(self, d: dict) -> dict:
         return self.engine.update_settings(d)
+
+    def announce_now(self) -> dict:
+        return self.engine.announce_now()
 
     def audio_path(self, name: str) -> str | None:
         name = os.path.basename(name)

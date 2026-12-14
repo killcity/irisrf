@@ -59,10 +59,21 @@ class Wake:
     model: str = ""                    # your openWakeWord .onnx model; empty: no on-device wake word (transcript only)
     threshold: float = 0.5
     phrase: str = "Hey Iris"           # shown on the web page and used in the instructions
+    # More than one wake word (e.g. during a rename): every model, each with its own threshold (same order as
+    # models; missing ones use `threshold`), and every phrase people may say. `model`/`phrase` are the one-model form.
+    models: list[str] = field(default_factory=list)
+    thresholds: list[float] = field(default_factory=list)
+    phrases: list[str] = field(default_factory=list)
     window_s: float = 12.0             # first and last window_s of a long transmission are checked
     ncpu: int = 2
     melspec_model: str = ""            # default: fetched once into <data_dir>/models (checksum-pinned)
     embedding_model: str = ""
+
+    def all_models(self) -> list[str]:
+        return list(self.models) or ([self.model] if self.model else [])
+
+    def all_phrases(self) -> list[str]:
+        return list(self.phrases) or [self.phrase]
 
 
 @dataclass
@@ -73,6 +84,14 @@ class Assistant:
     instructions_file: str = ""        # replace the built-in instructions entirely (see irisrf/prompt.py)
     extra_instructions: str = ""       # appended to the built-in instructions
     web_search: bool = True            # where the backend supports it
+    role: str = ""                     # what people also call it on your frequency, e.g. "the club's helper"
+    # A rename: the old name keeps working for a while, and callers using it get a one-line reminder of the new one
+    former_name: str = ""
+    former_aliases: list[str] = field(default_factory=list)   # spellings of the old name (default: former_name)
+
+    def all_aliases(self) -> list[str]:
+        old = list(self.former_aliases) or ([self.former_name.lower()] if self.former_name else [])
+        return list(self.aliases) + old
 
 
 @dataclass
@@ -106,6 +125,37 @@ class Tracker:
 
 
 @dataclass
+class Announce:
+    """Self-introductions: now and then, when the frequency has been quiet, the assistant says who it is and how to
+    call it (then the station ID). Off by default; every value here can also be changed on the web page."""
+    enabled: bool = False
+    every_min: float = 120.0
+    quiet_min: float = 15.0            # only after nothing was heard for this long
+    windows: list[list[str]] = field(default_factory=lambda: [["08:00", "21:00"]])   # local "HH:MM" pairs; may wrap midnight
+    days: list[int] = field(default_factory=lambda: [0, 1, 2, 3, 4, 5, 6])          # Monday = 0
+    greeting: str = ""                 # opens the introduction, e.g. "Welcome to the Anytown repeater!"
+    chime: bool = True                 # the acknowledgement sound first
+
+
+@dataclass
+class Capture:
+    """Private recordings, OFF by default: they contain other operators' voices (see docs/PRIVACY.md)."""
+    demo: bool = False                 # each answered exchange (question + answer audio) in <data_dir>/demo
+    wake: bool = False                 # wake word calls and near misses in <data_dir>/wakecap, for training
+    wake_near: float = 0.2             # a transmission scoring this much without waking is kept as a near miss
+    wake_max_s: float = 30.0           # longer transmissions: only the part around the wake word
+    wake_keep: int = 5000              # per label; the oldest go first
+
+
+@dataclass
+class Stats:
+    """The repeater_stats tool: the assistant can answer "when is the repeater busiest?", "who's on most?" and
+    "what do people ask you about?" from what the node heard."""
+    tool: bool = True
+    say_callsigns: bool = False        # may it name the most-heard callsigns on the air? (opt-in)
+
+
+@dataclass
 class Config:
     station: Station = field(default_factory=Station)
     node: Node = field(default_factory=Node)
@@ -116,6 +166,9 @@ class Config:
     limits: Limits = field(default_factory=Limits)
     ack: Ack = field(default_factory=Ack)
     tracker: Tracker = field(default_factory=Tracker)
+    announce: Announce = field(default_factory=Announce)
+    capture: Capture = field(default_factory=Capture)
+    stats: Stats = field(default_factory=Stats)
     data_dir: str = "/data"
     debug: bool = False
     backend: dict[str, Any] = field(default_factory=lambda: {"type": "xai_realtime"})
@@ -148,7 +201,8 @@ def load(path: str | os.PathLike | None) -> Config:
             raw = tomllib.load(f)
     cfg = Config()
     classes = {"station": Station, "node": Node, "ami": Ami, "web": Web, "wake": Wake, "assistant": Assistant,
-               "limits": Limits, "ack": Ack, "tracker": Tracker}
+               "limits": Limits, "ack": Ack, "tracker": Tracker, "announce": Announce, "capture": Capture,
+               "stats": Stats}
     for k, v in raw.items():
         if k in classes:
             setattr(cfg, k, _fill(classes[k], v, k))

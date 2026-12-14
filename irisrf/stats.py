@@ -80,4 +80,75 @@ def web_state(src, now: float | None = None) -> dict:
             "qa": qa, "events": src.events[-80:],
             "last_rx": time.strftime("%H:%M:%S", time.localtime(last)) if last else None, "voices": src.voices(),
             "hours": hours, "latency": lat, "scores": hist, "threshold": src.settings["threshold"], "topics": topics,
-            "outcomes": outcomes, "false": false, "week_tx": len(week)}
+            "outcomes": outcomes, "false": false, "week_tx": len(week),
+            "announce": src.announce_info() if hasattr(src, "announce_info") else None,
+            "say_callsigns": bool(getattr(getattr(cfg, "stats", None), "say_callsigns", False))}
+
+
+# ---------------------------------------------------------------- the repeater_stats tool (said on the air)
+STATS_PARAMETERS = {"type": "object", "properties": {"period": {"type": "string", "enum": ["today", "week", "month", "all"],
+                    "description": "time span; 'week' if they don't say"}}, "required": []}
+STATS_DESCRIPTION = ("Activity on this repeater as heard by the node: busiest hours and days, airtime, how many stations, "
+                     "and what people have asked you about. Use it for any question about the repeater's own activity.")
+
+
+def hour_name(h: int) -> str:
+    return "midnight" if h == 0 else "noon" if h == 12 else f"{h % 12} {'am' if h < 12 else 'pm'}"
+
+
+def repeater_stats(src, period: str = "week", say_callsigns: bool = False, now: float | None = None) -> dict:
+    """What the node has heard, boiled down for a spoken answer. Questions asked of the assistant are the only words
+    used (everything else heard is never kept); callsigns only with ``say_callsigns``."""
+    now = time.time() if now is None else now
+    if period == "today":
+        since = time.mktime(time.localtime(now)[:3] + (0, 0, 0, 0, 0, -1))
+    else:
+        since = now - {"week": 7, "month": 30, "all": 100000}.get(period or "week", 7) * 86400
+        period = period if period in ("week", "month", "all") else "week"
+    recs = list(src.recs)
+    rs = [r for r in recs if r.get("t", 0) >= since and r.get("secs_rx") and r.get("result") != "old"]
+    if not rs:
+        return {"period": period, "transmissions": 0, "note": "nothing heard in that period"}
+    hours: dict[int, float] = {}
+    days: dict[str, float] = {}
+    for r in rs:
+        lt = time.localtime(r["t"])
+        hours[lt.tm_hour] = hours.get(lt.tm_hour, 0) + r["secs_rx"]
+        d = time.strftime("%A", lt)
+        days[d] = days.get(d, 0) + r["secs_rx"]
+    first = min(r.get("t", now) for r in recs)
+    out: dict = {"period": period, "data_since": time.strftime("%B %d", time.localtime(first)),
+                 "transmissions": len(rs), "airtime_minutes": round(sum(r["secs_rx"] for r in rs) / 60, 1),
+                 "busiest_hours": [f"{hour_name(h)} ({round(v / 60, 1)} min)"
+                                   for h, v in sorted(hours.items(), key=lambda kv: -kv[1])[:3]]}
+    if now - max(first, since) >= 2 * 86400:   # a day or so of history says nothing about quiet hours
+        out["quiet_hours"] = [hour_name(h) for h in range(24) if h not in hours]
+    if len(days) > 1:
+        out["busiest_days"] = [f"{d} ({round(v / 60, 1)} min)" for d, v in sorted(days.items(), key=lambda kv: -kv[1])[:3]]
+    if src.tracker is not None:
+        calls = src.tracker.summary(since)["calls"]
+        out["stations_heard"] = len(calls)
+        if say_callsigns:
+            out["most_heard_callsigns"] = [{"callsign": d["call"], "transmissions": d["tx"], "talk_minutes": d["min"]}
+                                           for d in calls if d.get("tx")][:5]
+    from .engine import TOPICS
+    qs = [r["heard"].strip() for r in rs if r.get("transmitted") and r.get("heard")]
+    topics: dict[str, int] = {}
+    for q in qs:
+        hit = [n for n, rx in TOPICS if re.search(rx, q, re.I)]
+        for n in (hit[:1] or ["Other"]):
+            topics[n] = topics.get(n, 0) + 1
+    out["questions_asked_to_you"] = len(qs)
+    out["question_topics"] = dict(sorted(topics.items(), key=lambda kv: -kv[1]))
+    out["recent_questions"] = [q[:140] for q in qs[-30:]]
+    out["how_to_answer"] = ("Sum up in a sentence or two, don't read lists. Topics: group the questions into a few "
+                            "themes; never quote anyone or say who asked what. Mention data_since if the history is short."
+                            + (" Callsigns: only their talk time and counts, nothing else about the people."
+                               if say_callsigns else " Don't name any callsigns."))
+    return out
+
+
+def stats_tool(src, say_callsigns: bool = False):
+    from .functions import Tool
+    return Tool("repeater_stats", STATS_DESCRIPTION, STATS_PARAMETERS,
+                lambda args: repeater_stats(src, args.get("period") or "week", say_callsigns))

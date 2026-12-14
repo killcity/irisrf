@@ -1,0 +1,244 @@
+"""Several wake words, the rename reminder, self-introductions, private captures and the repeater_stats tool."""
+
+from __future__ import annotations
+
+import json
+import os
+import time
+
+import numpy as np
+import pytest
+from conftest import tone
+from test_engine import FakeBackend, FakeWake, make, transmission  # noqa: F401  (fixtures)
+
+from irisrf import config, prompt, safety
+from irisrf.backends.llm import OpenAICompatLLM
+from irisrf.functions import Tool
+from irisrf.stats import repeater_stats
+from irisrf.wake import WakeDetector
+
+
+# ---------------------------------------------------------------- config
+def test_new_sections_load(tmp_path):
+    p = tmp_path / "c.toml"
+    p.write_text('[wake]\nmodels = ["/m/hey_old.onnx", "/m/hey_iris.onnx"]\nthresholds = [0.2, 0.5]\n'
+                 'phrases = ["Hey Old", "Hey Iris"]\n[assistant]\nformer_name = "Old"\nrole = "the club helper"\n'
+                 '[announce]\nenabled = true\nwindows = [["22:00", "02:00"]]\n[capture]\nwake = true\n'
+                 '[stats]\nsay_callsigns = true\n')
+    c = config.load(p)
+    assert c.wake.all_models() == ["/m/hey_old.onnx", "/m/hey_iris.onnx"] and c.wake.all_phrases()[-1] == "Hey Iris"
+    assert c.assistant.all_aliases()[-1] == "old" and c.announce.enabled and c.capture.wake and c.stats.say_callsigns
+    assert not config.Config().capture.wake and not config.Config().capture.demo   # private captures off by default
+    assert not config.Config().stats.say_callsigns
+
+
+# ---------------------------------------------------------------- wake: several models, each with its threshold
+class TwoModels:
+    def __init__(self, scores):
+        self.scores = scores
+
+    def reset(self):
+        pass
+
+    def predict(self, chunk):
+        return dict(self.scores)
+
+
+def test_scores_scaled_to_each_models_threshold():
+    d = WakeDetector(["/m/hey_old.onnx", "/m/hey_iris.onnx"], threshold=0.5, thresholds=[0.2, 0.5])
+    assert d.score({"hey_old": 0.2, "hey_iris": 0.1}) == pytest.approx(0.5)   # old model at its own threshold
+    d._model = TwoModels({"hey_old": 0.19, "hey_iris": 0.3})
+    assert d.find(np.zeros(8000 * 2, np.int16), 8000)[0] is None
+    d._model = TwoModels({"hey_old": 0.25, "hey_iris": 0.0})
+    assert d.find(np.zeros(8000 * 2, np.int16), 8000)[0] is not None
+    d.threshold = 0.9   # the sensitivity slider still moves all of them
+    assert d.find(np.zeros(8000 * 2, np.int16), 8000)[0] is None
+
+
+# ---------------------------------------------------------------- goodbye / sleep aimed at the assistant
+@pytest.mark.parametrize("text,bye", [("Goodbye, Iris", True), ("thanks Iris, goodbye", True),
+                                      ("hey iris thanks 73", True), ("thanks a lot", False),
+                                      ("see you Bob, bye", False), ("hey iris what does 73 mean", False)])
+def test_bye_needs_the_name(text, bye):
+    assert bool(safety.bye_regex(["iris"]).search(text)) is bye
+
+
+def test_sleep_needs_the_name():
+    s = safety.sleep_regex(["iris"])
+    assert s.search("Iris, go to sleep") and s.search("stand by Iris") and not s.search("I didn't sleep well")
+
+
+# ---------------------------------------------------------------- instructions
+def test_prompt_phrases_role_former_and_stats():
+    c = config.Config()
+    c.wake.phrases = ["Hey Old", "Hey Iris"]
+    c.assistant.role, c.assistant.former_name = "the club helper", "Old"
+    text = prompt.base_instructions(c, web_search=False, stats_tool=True)
+    assert '"Hey Old" or "Hey Iris"' in text and "the club helper" in text
+    assert 'next time say "Hey Iris"' in text and "repeater_stats" in text
+    assert "who is on the most" not in text          # callsigns on the air are opt-in
+    c.stats.say_callsigns = True
+    assert "who is on the most" in prompt.base_instructions(c, web_search=False, stats_tool=True)
+
+
+def test_former_name_wakes_and_ends(make, tmp_path):  # noqa: F811
+    eng = make(backend=FakeBackend(heard="hey old what's the time"))
+    eng.cfg.assistant.former_name = "Old"
+    eng.__init__(eng.cfg, backend=eng.backend, ami=eng.ami, wake=FakeWake(), start_threads=False)
+    key, p = transmission(tmp_path)
+    eng.handle([p], key)
+    assert eng.recs[-1]["result"] == "answered"
+
+
+# ---------------------------------------------------------------- private captures
+def test_captures_off_by_default(make, tmp_path):  # noqa: F811
+    eng = make()
+    key, p = transmission(tmp_path)
+    eng.handle([p], key)
+    assert not os.path.exists(eng.cfg.data("wakecap")) and not os.path.exists(eng.cfg.data("demo"))
+
+
+@pytest.mark.parametrize("heard,hit,label", [("hey iris what's the weather", True, "wake"),
+                                             ("yes well there we go", True, "false_wake"),
+                                             ("nice day", False, "near_miss")])
+def test_wake_capture_labels(make, tmp_path, heard, hit, label):  # noqa: F811
+    eng = make(backend=FakeBackend(heard=heard), wake=FakeWake(hit=hit, score=0.9))
+    if not hit:
+        eng.wake.find = lambda x, sr: (None, 0.3)
+    eng.settings["wake_capture"] = True
+    key, p = transmission(tmp_path)
+    eng.handle([p], key)
+    assert os.path.exists(os.path.join(eng.cfg.data("wakecap"), label, f"{key}.wav"))
+    with open(os.path.join(eng.cfg.data("wakecap"), "index.jsonl")) as f:
+        row = json.loads(f.readlines()[-1])
+    assert row["label"] == label and row["id"] == key
+
+
+def test_rescued_call_is_captured_as_missed(make, tmp_path):  # noqa: F811
+    eng = make(wake=FakeWake(hit=False))
+    eng.settings["wake_capture"] = True
+    key, p = transmission(tmp_path, offset=-3.0)
+    eng.handle([p], key)
+    with open(p, "rb") as f:
+        eng.rescue(key, "this is n0call hey iris what's the weather", f.read())
+    assert os.path.exists(os.path.join(eng.cfg.data("wakecap"), "missed", f"{key}.wav"))
+
+
+def test_demo_capture(make, tmp_path):  # noqa: F811
+    eng = make()
+    eng.settings["demo_capture"] = True
+    key, p = transmission(tmp_path)
+    eng.handle([p], key)
+    d = eng.cfg.data("demo")
+    assert os.path.exists(os.path.join(d, f"{key}-q.wav")) and os.path.exists(os.path.join(d, f"{key}-a.wav"))
+
+
+# ---------------------------------------------------------------- self-introductions
+def at(hh, mm, wday):
+    """A local time on a weekday (Monday = 0) in the week of 2027-01-04 (a Monday)."""
+    return time.mktime((2027, 1, 4 + wday, hh, mm, 0, 0, 0, -1))
+
+
+def test_schedule_windows_and_overnight(make):  # noqa: F811
+    eng = make()
+    eng.settings.update(announce_windows=[["08:00", "12:00"], ["22:00", "02:00"]], announce_days=[0])
+    assert eng.announce_in_schedule(at(9, 0, 0)) and not eng.announce_in_schedule(at(13, 0, 0))
+    assert eng.announce_in_schedule(at(23, 0, 0)) and eng.announce_in_schedule(at(1, 0, 1))   # Monday night, after midnight
+    assert not eng.announce_in_schedule(at(9, 0, 1))
+
+
+def test_announce_waits_for_quiet_and_schedule(make):  # noqa: F811
+    eng = make()
+    eng.settings.update(announce=True, announce_every_min=30, announce_quiet_min=10,
+                        announce_windows=[["00:00", "24:00"]], announce_days=list(range(7)),
+                        announce_greeting="Welcome to the Anytown repeater!")
+    now = time.time()
+    eng._announce["last"] = now - 3600
+    eng.recs.append({"t": now - 60, "secs_rx": 5})            # someone was on a minute ago
+    assert not eng.maybe_announce(now)
+    eng.recs.append({"t": now - 3600, "secs_rx": 5})
+    eng.recs[:] = [r for r in eng.recs if r["t"] < now - 3000]
+    assert eng.maybe_announce(now)
+    assert eng.ami.played[0] == "ack_chirp" and eng.ami.played[-1] == "reply"
+    assert eng.announce_text().startswith("Welcome to the Anytown repeater! I'm Iris")
+    assert not eng.maybe_announce(now + 60)                    # not again before every_min
+
+
+def test_play_now_skips_schedule_but_not_a_busy_frequency(make):  # noqa: F811
+    eng = make()
+    now = time.time()
+    eng.recs.append({"t": now - 2, "secs_rx": 1})
+    eng.announce_now()
+    assert not eng.maybe_announce(now) and eng.announce_info()["pending"]
+    assert eng.maybe_announce(now + 10) and not eng.announce_info()["pending"]
+
+
+def test_announce_settings_validated(make):  # noqa: F811
+    eng = make()
+    eng.update_settings({"announce_windows": [["07:30", "24:00"]], "announce_days": [6, 0, 9]})
+    assert eng.settings["announce_windows"] == [["07:30", "24:00"]] and eng.settings["announce_days"] == [0, 6]
+    with pytest.raises(ValueError):
+        eng.update_settings({"announce_windows": [["7am", "9pm"]]})
+    with pytest.raises(ValueError):
+        eng.update_settings({"announce_greeting": "x" * 301})
+
+
+# ---------------------------------------------------------------- repeater_stats
+class Calls:
+    def summary(self, since):
+        return {"calls": [{"call": "N0FAKE", "tx": 4, "min": 3.5}, {"call": "K0TEST", "tx": 1, "min": 0.5}],
+                "checked": 5, "with_id": 5}
+
+
+class Src:
+    def __init__(self, recs):
+        self.recs, self.tracker = recs, Calls()
+
+
+def test_repeater_stats_counts_and_privacy():
+    now = time.time()
+    recs = [{"t": now - 3600 * h, "secs_rx": 30.0, "result": "no wake word"} for h in range(1, 6)]
+    recs.append({"t": now - 600, "secs_rx": 4.0, "result": "answered", "transmitted": True,
+                 "heard": "hey iris what's the weather tonight"})
+    out = repeater_stats(Src(recs), "week", now=now)
+    assert out["transmissions"] == 6 and out["airtime_minutes"] == pytest.approx(2.6, abs=0.05)
+    assert out["question_topics"] == {"Weather": 1} and "most_heard_callsigns" not in out
+    assert out["stations_heard"] == 2 and "quiet_hours" not in out and "busiest_days" not in out   # too little history
+    named = repeater_stats(Src(recs), "week", say_callsigns=True, now=now)
+    assert named["most_heard_callsigns"][0]["callsign"] == "N0FAKE"
+    assert repeater_stats(Src([]), "today", now=now)["transmissions"] == 0
+
+
+def test_engine_offers_the_stats_tool(make):  # noqa: F811
+    eng = make()
+    names = [t.name for t in eng.backend.extra_tools]
+    assert names == ["repeater_stats"]
+    assert eng.backend.extra_tools[0].run({"period": "today"})["period"] == "today"
+
+
+def test_openai_compat_runs_an_extra_tool(http):
+    calls = []
+
+    def chat(body, headers):
+        calls.append(json.loads(body))
+        if len(calls) == 1:
+            return 200, "application/json", {"choices": [{"message": {"role": "assistant", "content": None, "tool_calls": [
+                {"id": "c1", "type": "function", "function": {"name": "repeater_stats", "arguments": "{\"period\": \"week\"}"}}]}}]}
+        return 200, "application/json", {"choices": [{"message": {"role": "assistant", "content": "Busiest at 7 pm."}}]}
+    http.routes[("POST", "/v1/chat/completions")] = chat
+    tool = Tool("repeater_stats", "stats", {"type": "object", "properties": {}}, lambda a: {"busiest_hours": ["7 pm"]})
+    assert OpenAICompatLLM(http.url + "/v1", "m").chat("sys", "when is it busy", tools=[tool]) == "Busiest at 7 pm."
+    assert [t["function"]["name"] for t in calls[0]["tools"]] == ["lookup_callsign", "repeater_stats"]
+    assert json.loads(calls[1]["messages"][-1]["content"]) == {"busiest_hours": ["7 pm"]}
+
+
+def test_realtime_session_lists_extra_tools():
+    from irisrf.backends.realtime import XaiRealtime
+    b = XaiRealtime("ws://x", "k", "ara", speaker=None)
+    b.extra_tools = [Tool("repeater_stats", "stats", {"type": "object", "properties": {}}, lambda a: {})]
+    assert [t.get("name") for t in b.session("hi")["tools"]] == ["lookup_callsign", "repeater_stats"]
+    b.close()
+
+
+def test_tone_helper_still_works():
+    assert len(tone(0.5)) == 4000
