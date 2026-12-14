@@ -18,7 +18,8 @@ SHOTS = [  # name, tab, (width, height), dark
     ("phone-stats-dark", "stats", (500, 1000), True), ("phone-stats-light", "stats", (500, 1000), False),
     ("phone-repeater-dark", "repeater", (500, 1000), True), ("phone-sounds-dark", "sounds", (500, 1000), True),
     ("phone-announce-dark", "announce", (500, 1000), True), ("phone-settings-dark", "settings", (500, 1000), True),
-    ("desktop-live-dark", "live", (1280, 900), True), ("desktop-stats-dark", "stats", (1280, 900), True),
+    ("desktop-live-dark", "live", (1280, 900), True), ("desktop-stats-dark", "stats", (1280, 1500), True),
+    ("desktop-settings-dark", "settings", (1280, 1300), True),
     ("desktop-repeater-dark", "repeater", (1280, 900), True), ("desktop-announce-dark", "announce", (1280, 900), True),
 ]
 
