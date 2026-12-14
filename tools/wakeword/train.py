@@ -1,6 +1,10 @@
 """Train the wake-word classifier with openWakeWord's own Model/auto_train on precomputed features.
 
-usage: train.py MODEL_NAME [layer_dim] [steps] [max_negative_weight]
+usage: train.py MODEL_NAME [layer_dim] [steps] [max_negative_weight] [mine_with.onnx]
+
+With mine_with.onnx (a model from an earlier round), every negative training window that model scores >= 0.02
+goes into a "hard" pool that each batch also samples from (hard-negative mining).
+Environment: N_BLOCKS (extra hidden layers of the DNN head, default 1), MODEL_TYPE (dnn or rnn, default dnn).
 """
 import logging
 import os
@@ -29,12 +33,35 @@ def load_seq(name):
     return d["frames"], d["starts"]
 
 
+def mine(neg, model_path, thr=0.02):
+    """{set: window starts} that an earlier model scores >= thr."""
+    import onnxruntime as ort
+    sess = ort.InferenceSession(str(model_path), providers=["CPUExecutionProvider"])
+    inp = sess.get_inputs()[0].name
+    hard = {}
+    for k, (fr, st) in neg.items():
+        keep = []
+        for i in range(0, len(st), 8192):
+            s = st[i:i + 8192]
+            sc = sess.run(None, {inp: fr[s[:, None] + np.arange(16)[None, :]].astype(np.float32)})[0].reshape(-1)
+            keep.append(s[sc >= thr])
+        hard[k] = np.concatenate(keep)
+        logging.info(f"hard negatives from {k}: {len(hard[k])} of {len(st)}")
+    return {k: v for k, v in hard.items() if len(v)}
+
+
 class Batches:
-    def __init__(self, n_per, seed=0):
+    def __init__(self, n_per, seed=0, mine_with=None):
         self.rng = np.random.default_rng(seed)
         self.pos = np.load(FEAT / "pos_train.npy")
+        if (FEAT / "pos_tx_train.npy").exists():  # positives at a transmission start (features.py tx)
+            self.pos = np.concatenate([self.pos, np.load(FEAT / "pos_tx_train.npy")])
+        if (FEAT / "pos_low_train.npy").exists():  # positives in heavy hiss (features.py poslow)
+            self.pos = np.concatenate([self.pos, np.load(FEAT / "pos_low_train.npy")])
         self.neg = {k: load_seq(k) for k in n_per if k != "pos"}
         self.n_per = n_per
+        self.hard = mine(self.neg, mine_with) if mine_with else {}
+        self.hard_keys = sorted(self.hard)
 
     def __iter__(self):
         return self
@@ -51,6 +78,14 @@ class Batches:
                 x = fr[s[:, None] + np.arange(16)[None, :]]
                 ys.append(np.zeros(n))
             xs.append(x)
+        if self.hard:  # hard negatives: pick a set (weighted by its pool size), then a window
+            sizes = np.array([len(self.hard[k]) for k in self.hard_keys], dtype=float)
+            ks = self.rng.choice(len(self.hard_keys), 256, p=sizes / sizes.sum())
+            for j in np.unique(ks):
+                fr, st = self.neg[self.hard_keys[j]]
+                s = self.hard[self.hard_keys[j]][self.rng.integers(0, len(self.hard[self.hard_keys[j]]), np.sum(ks == j))]
+                xs.append(fr[s[:, None] + np.arange(16)[None, :]])
+                ys.append(np.zeros(len(s)))
         return torch.from_numpy(np.concatenate(xs).astype(np.float32)), torch.from_numpy(np.concatenate(ys).astype(np.float32))
 
 
@@ -64,7 +99,13 @@ def main():
     for extra in ("adv2_train", "speech_train"):   # optional negative sets
         if (FEAT / f"{extra}.npz").exists():
             n_per[extra] = 160
-    X_train = Batches(n_per)
+    for p in sorted(FEAT.glob("neg_*_train.npz")):  # extra negatives (features.py neg)
+        n_per[p.stem] = 64
+    for extra, n in (("adv_tx", 128), ("adv2_tx", 64), ("ham_tx", 64), ("libri_tx", 128),
+                     ("librimore_train", 256), ("librimore_tx", 128)):  # transmission starts, more LibriSpeech
+        if (FEAT / f"{extra}.npz").exists():
+            n_per[extra] = n
+    X_train = Batches(n_per, mine_with=sys.argv[5] if len(sys.argv) > 5 else None)
 
     pv = np.load(FEAT / "pos_val.npy").astype(np.float32)
     av = np.load(FEAT / "adv_val.npy").astype(np.float32)
@@ -77,8 +118,8 @@ def main():
     X_fp = torch.utils.data.DataLoader(torch.utils.data.TensorDataset(
         torch.from_numpy(fpx), torch.zeros(len(fpx))), batch_size=len(fpx))
 
-    oww = Model(n_classes=1, input_shape=(16, 96), model_type="dnn", layer_dim=layer_dim,
-                seconds_per_example=1280 * 16 / 16000)
+    oww = Model(n_classes=1, input_shape=(16, 96), model_type=os.environ.get("MODEL_TYPE", "dnn"), layer_dim=layer_dim,
+                n_blocks=int(os.environ.get("N_BLOCKS", 1)), seconds_per_example=1280 * 16 / 16000)
     best = oww.auto_train(X_train=X_train, X_val=X_val, false_positive_val_data=X_fp, steps=steps,
                           max_negative_weight=max_w, target_fp_per_hour=0.2)
     out = ROOT / "models" / "trained"

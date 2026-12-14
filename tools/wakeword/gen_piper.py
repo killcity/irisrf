@@ -51,7 +51,7 @@ def main():
         s1 = torch.LongTensor([rng.choice(pool) for _ in range(b)]).to(dev)
         s2 = torch.LongTensor([rng.choice(pool) for _ in range(b)]).to(dev)
         slerp_w = rng.uniform(0.0, 1.0)
-        length_scale = rng.choice([0.7, 0.8, 0.9, 1.0, 1.0, 1.1, 1.2, 1.35, 1.5])
+        length_scale = rng.choice([0.6, 0.65, 0.7, 0.8, 0.9, 1.0, 1.0, 1.1, 1.2, 1.35, 1.5])
         noise_scale = rng.choice([0.5, 0.667, 0.75, 0.85, 1.0])
         noise_w = rng.choice([0.6, 0.8, 1.0])
         bt = [rng.choice(texts) for _ in range(b)]

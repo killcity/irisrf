@@ -1,0 +1,63 @@
+# Hand-picked near misses for "hey iris" (one per line; make_texts.py adds them to adversarial.txt)
+iris
+Iris.
+the iris
+an iris
+the iris of the eye
+hey irish
+hey Irish
+hey eric
+hey Eric.
+hey iran
+hey siri
+hey Siri.
+hey ira
+hey Ira.
+hey irene
+hey alexis
+hey rice
+hey Rice.
+hey ice
+hey virus
+virus
+a virus
+the virus
+hey, I recently
+I recently
+I recently got a radio
+high risk
+that's high risk
+a crisis
+it's a crisis
+hey crisis
+hey Chris
+hey Irma
+hey Isis
+hey Irv
+hey Osiris
+osiris
+hey I rise
+I rise
+say iris
+hey arise
+arise
+hey Ireland
+hey irate
+hey iron
+hey Doris
+hey Boris
+hey Morris
+hey Paris
+hey Harris
+hey Iras
+hey wires
+hey tires
+the fires
+hey, it's
+hey, I see
+hey I risk it
+hey hi rise
+high rise
+a high rise
+I respect that
+iris scanner

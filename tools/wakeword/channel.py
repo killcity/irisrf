@@ -134,3 +134,31 @@ def synth_nonspeech(rng, dur):
     if not x.any():
         x = rng.standard_normal(n) * 1e-4
     return x
+
+
+def tx_start(y, rng, silence=(0.0, 1.5), max_skip=None):
+    """How an AllStar/Asterisk recording of a transmission starts: digital silence (exact zeros, no hiss) until
+    the squelch/COS opens, then an opening transient (abrupt hiss onset, a noise burst, a click or a short fade)
+    and the channel audio, entering at a random point of its lead-in (at most ``max_skip`` samples in, so the
+    speech itself is not cut).  Returns (audio, samples prepended).
+    """
+    n0 = int(rng.uniform(*silence) * SR)
+    skip = int(rng.uniform(0, 0.25) * SR) if rng.random() < 0.5 else 0  # squelch opens late: lead-in cut
+    skip = min(skip, max(0, len(y) - SR // 2), len(y) if max_skip is None else max_skip)
+    y = np.array(y[skip:], dtype=np.float32)
+    level = np.abs(y).max() + 1e-9
+    kind = rng.integers(0, 4)
+    if kind == 1:  # squelch-open noise burst, louder than the hiss
+        ln = min(len(y), int(rng.uniform(0.02, 0.15) * SR))
+        burst = rng.standard_normal(ln) * level * rng.uniform(0.2, 1.0)
+        burst = signal.sosfilt(signal.butter(2, [300, 3400], btype="bandpass", fs=SR, output="sos"), burst)
+        y[:ln] += (burst * np.linspace(1, 0.2, ln)).astype(np.float32)
+    elif kind == 2:  # click / DC step
+        y[0] += level * rng.uniform(0.3, 1.0) * rng.choice([-1, 1])
+    elif kind == 3:  # short fade-in
+        ln = min(len(y), int(rng.uniform(0.005, 0.04) * SR))
+        y[:ln] *= np.linspace(0, 1, ln, dtype=np.float32)
+    lead = np.zeros(n0, dtype=np.float32)
+    if rng.random() < 0.1:  # +-1 LSB dither instead of exact zeros
+        lead = (rng.integers(-1, 2, n0) / 32767).astype(np.float32)
+    return np.clip(np.concatenate([lead, y]), -1, 1), n0 - skip

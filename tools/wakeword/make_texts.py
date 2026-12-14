@@ -4,6 +4,7 @@ usage: make_texts.py "hey iris" [OUTDIR]
 
   positive.txt      the phrase with different punctuation/casing (TTS reads them a little differently)
   adversarial.txt   near misses: the name alone, "hey <other name>", rhymes and sound-alikes, the greeting alone
+  (plus the lines of texts/near_<name>.txt, hand-picked near misses, if that file exists)
   adv2_{train,test}.txt  phonetic neighbors of the name from the CMU Pronouncing Dictionary in sentence frames
                     (needs `pip install pronouncing`; the CMU dictionary is BSD-licensed)
 Ham-radio chatter negatives come from texts/make_ham.py.
@@ -74,6 +75,12 @@ def main() -> None:
             adv.add(f"{greeting} {o}".strip())
     for w in near:
         adv.add(f"{greeting} {w}".strip())
+    extra = Path(__file__).parent / "texts" / f"near_{name.replace(' ', '_')}.txt"
+    if extra.exists():
+        adv |= {l.strip() for l in extra.read_text().splitlines() if l.strip() and not l.startswith("#")}
+    # nothing that sounds like the phrase itself: "<greeting> <name>...", "hay <name>..." (e.g. "hey irises")
+    too_close = re.compile(rf"\b({re.escape(greeting or 'hey')}|hey|hay)\W+{re.escape(name)}") if name else None
+    adv = {a for a in adv if not (too_close and too_close.search(a.lower()))}
     (out / "adversarial.txt").write_text("\n".join(sorted(adv)) + "\n")
     if near:
         frames = ["{a} {g}", "the {g}", "a {g}", "{g}", "{a}, {g}", "{g} {g2}", "they {g}", "it was {g}",
@@ -82,7 +89,8 @@ def main() -> None:
         sents = set()
         while len(sents) < min(3000, 30 * len(near)):
             sents.add(rng.choice(frames).format(a=rng.choice(greet), g=rng.choice(near), g2=rng.choice(near)))
-        sents = sorted(s for s in sents if not re.search(rf"\b{re.escape(phrase.lower())}\b", s))
+        sents = sorted(s for s in sents if not re.search(rf"\b{re.escape(phrase.lower())}\b", s)
+                       and not (too_close and too_close.search(s.lower())))
         rng.shuffle(sents)
         k = len(sents) // 10
         (out / "adv2_test.txt").write_text("\n".join(sorted(sents[:k])) + "\n")

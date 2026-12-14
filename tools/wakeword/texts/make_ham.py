@@ -1,4 +1,8 @@
-"""Generate ham-radio-style negative phrases (callsigns, phonetics, procedure words)."""
+"""Generate ham-radio-style negative phrases (callsigns, phonetics, procedure words).
+
+usage: make_ham.py N SEED [PHRASE]
+  with PHRASE, every line ends with it ("this is W1ABC, hey iris"): positives with radio talk before the phrase
+"""
 import random
 import sys
 
@@ -67,5 +71,6 @@ seen = set()
 while len(seen) < N:
     t = rng.choice(T).format(c=say_call(call()), c2=say_call(call()), f=freq(), name=rng.choice(NAMES))
     seen.add(t)
+suffix = sys.argv[3] if len(sys.argv) > 3 else ""
 for t in sorted(seen):
-    print(t)
+    print(f"{t}, {suffix}" if suffix else t)
