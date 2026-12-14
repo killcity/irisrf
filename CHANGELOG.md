@@ -5,6 +5,10 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-14
+
+First public version, refactored from a private single-station prototype.
+
 ### Added
 - `repeater_stats` tool for every backend: busiest hours and days (only with enough history), airtime, stations
   heard, topics of the questions asked of the assistant; most-heard callsigns only with `[stats] say_callsigns`.
@@ -36,11 +40,7 @@ and the project uses [semantic versioning](https://semver.org/).
 - Goodbye and sleep words must name the assistant ("Goodbye, Iris", "Iris, go to sleep"): a "thanks" to another
   ham no longer ends conversation mode.
 
-## [0.1.0] - unreleased
-
-First public version, refactored from a private single-station prototype.
-
-### Added
+### Added (core)
 - Archive watcher for app_rpt `archivedir` with joining of receptions less than 0.8 s apart.
 - On-device wake word (openWakeWord, 80 ms steps, first and last 12 s of long transmissions).
 - Backends: `xai_realtime`, `openai_realtime`, `pipeline` (xAI / OpenAI / faster-whisper STT, OpenAI-compatible
