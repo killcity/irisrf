@@ -47,6 +47,8 @@ section{display:grid;gap:14px}section[hidden]{display:none}
 .btn{min-height:44px;padding:0 16px;border:0;border-radius:10px;background:var(--grad);color:var(--ink);font:600 .95rem system-ui;cursor:pointer}.btn.ghost{background:none;color:var(--fg);border:1px solid var(--line)}
 .days{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 10px}.days button{min-width:46px;min-height:40px;border-radius:20px;border:1px solid var(--line);background:none;color:var(--muted);font:600 .85rem system-ui;cursor:pointer}.days button.on{background:var(--grad);color:var(--ink);border-color:transparent}
 .wins{display:grid;gap:8px;margin-bottom:10px}.win{display:flex;gap:8px;align-items:center}.win input{min-height:40px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--fg);padding:0 8px;font:inherit}.win button{min-height:40px;border:0;background:none;color:var(--muted);font-size:1.1rem;cursor:pointer}
+.txt{width:100%;min-height:40px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--fg);padding:0 10px;font:inherit}
+.calls.use td:first-child{font-family:inherit;font-weight:600}.btns{display:flex;gap:10px;flex-wrap:wrap}.prov{display:grid;gap:4px;margin-bottom:10px;font-size:.9rem}.prov .err{color:var(--bad)}
 textarea,#an_role{width:100%;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--fg);padding:8px;font:inherit}
 .preview{padding:10px 12px;border-radius:10px;background:var(--bg);border:1px solid var(--line);font-size:.92rem}
 </style></head><body><main>
@@ -67,6 +69,8 @@ textarea,#an_role{width:100%;border-radius:8px;border:1px solid var(--line);back
 <div class="card"><h2>Wake scores, 7 days</h2><div class="sub2">How much each transmission sounded like “<span class="wp"></span>”. <span class="k a"></span>real questions. Dashed: sensitivity setting</div><div class="chart" id="c_scores"></div></div>
 <div class="card"><h2>Topics, 7 days</h2><div id="c_topics" class="hbars"></div></div>
 <div class="card"><h2>Outcomes, 7 days</h2><div id="c_out" class="hbars"></div></div>
+<div class="card" style="grid-column:1/-1"><h2>Usage</h2><div class="sub2">Counted by this station. Tokens only where the backend reports them.</div>
+<div class="prov" id="prov"></div><table class="calls use"><thead><tr><th></th><th>Today</th><th>7 days</th><th>This month</th></tr></thead><tbody id="usage"></tbody></table></div>
 <div class="card"><h2>False triggers</h2><div class="sub2">What set off the wake word without anyone calling <span class="nm"></span>: helps improve it</div><div id="falses" class="falses"></div></div></div></section>
 <section data-tab="sounds" hidden><div class="card"><h2>Chirp sound</h2><div class="sub2">Played when <span class="nm"></span> hears its name in a question. Tap ▶ to hear one, then Use.</div><div id="sounds" class="sounds"></div></div></section>
 <section data-tab="announce" hidden><div class="grid">
@@ -74,17 +78,26 @@ textarea,#an_role{width:100%;border-radius:8px;border:1px solid var(--line);back
 <div class="row2"><label>How often<select id="announce_sel"><option value="0">Off</option><option value="30">Twice an hour</option><option value="60">Every hour</option><option value="120">Every 2 hours</option><option value="180">Every 3 hours</option><option value="360">Every 6 hours</option></select></label>
 <label>Only after the frequency is quiet for <span class="v" id="v_announce_quiet_min"></span><input type="range" id="announce_quiet_min" min="3" max="60" step="1"></label></div>
 <button class="btn" id="an_play">▶ Play it on the air now</button><div class="sub2">Plays at the next quiet moment (never over someone), then your ID.</div></div></div>
-<div class="card"><h2>Schedule</h2><div class="sub2">Only on these days, and only inside these times.</div>
-<div class="days" id="an_days"></div><div id="an_wins" class="wins"></div>
-<div class="row2"><button class="btn ghost" id="an_add">+ Add a time window</button><button class="btn" id="an_savesched">Save schedule</button></div></div>
+<div class="card"><h2>When</h2><div class="sub2">Self-introductions follow the on-air hours, the same hours <span class="nm"></span> answers in. "Play it on the air now" works any time.</div>
+<div class="sub2" id="an_hours"></div><a class="btn ghost" href="#settings" style="display:inline-flex;align-items:center;text-decoration:none">Change the on-air hours</a></div>
 <div class="card" style="grid-column:1/-1"><h2>What <span class="nm"></span> says</h2><div class="settings">
 <label>Greeting<textarea id="an_greet" rows="2" maxlength="300" placeholder="Welcome to the Anytown repeater!"></textarea></label>
 <label><span><span class="nm"></span> calls itself</span><input id="an_role" maxlength="60" placeholder="the club's helper"></label>
 <button class="btn" id="an_saveword">Save wording</button>
 <div class="sub2">Full text (the station ID follows):</div><div class="preview" id="an_text"></div></div></div>
 </div></section>
-<section data-tab="settings" hidden><div class="card"><h2>Settings</h2><div class="settings">
-<div class="row2"><label>Voice<select id="voice"></select></label><label>Station ID<select id="id_style"><option value="voice">Voice (<span class="cs"></span> in the voice)</option><option value="cw">Morse (CW)</option></select></label></div>
+<section data-tab="settings" hidden><div class="grid">
+<div class="card"><h2>Station</h2><div class="settings">
+<div class="row2"><label>Station callsign (the ID after every answer)<input class="txt" id="st_call" maxlength="12" autocapitalize="characters" spellcheck="false"></label>
+<label>Licensee / control operator<input class="txt" id="st_owner" maxlength="12" autocapitalize="characters" spellcheck="false"></label></div>
+<label><span>Operator name (optional; <span class="nm"></span> may say it when asked)</span><input class="txt" id="st_name" maxlength="40"></label>
+<div class="btns"><button class="btn" id="st_save">Save station</button></div>
+<div class="sub2">A new callsign gets new spoken and Morse IDs (made the first time). A /suffix is said as "stroke".</div></div></div>
+<div class="card"><h2>On-air hours</h2><div class="sub2"><span class="nm"></span> answers and introduces itself only on these days and inside these times. A window may run past midnight.</div>
+<div class="sub2" id="aw_status"></div><div class="days" id="aw_days"></div><div id="aw_wins" class="wins"></div>
+<div class="btns"><button class="btn ghost" id="aw_add">+ Add a time window</button><button class="btn" id="aw_save">Save on-air hours</button></div></div>
+<div class="card" style="grid-column:1/-1"><h2>Settings</h2><div class="settings">
+<div class="row2"><label>Voice<select id="voice"></select></label><label>Station ID<select id="id_style"><option value="voice" id="id_voice_opt">Voice (the callsign in the voice)</option><option value="cw">Morse (CW, 22 wpm)</option></select></label></div>
 <label>Loudness <span class="v" id="v_tx_gain"></span><input type="range" id="tx_gain" min="1" max="2.5" step="0.1"></label>
 <label>Wake-word sensitivity <span class="v" id="v_threshold"></span><input type="range" id="threshold" min="0.05" max="0.95" step="0.05"></label>
 <label>Remembers the last <span class="v" id="v_context_s"></span><input type="range" id="context_s" min="0" max="900" step="60"></label>
@@ -95,7 +108,14 @@ textarea,#an_role{width:100%;border-radius:8px;border:1px solid var(--line);back
 <label>Save exchanges for a demo<select id="demo_capture"><option value="false">Off</option><option value="true">On (question + answer audio, kept private on this station)</option></select></label>
 <label>Save wake word calls for training<select id="wake_capture"><option value="false">Off</option><option value="true">On (calls and near misses, kept private on this station)</option></select></label>
 <div class="sub2">Both record other operators' voices: see docs/PRIVACY.md before turning them on or sharing anything.</div>
-<div class="saved" id="saved"></div></div></div></section>
+<div class="saved" id="saved"></div></div></div>
+<div class="card" style="grid-column:1/-1"><h2>Provider account usage (optional)</h2><div class="sub2">With an admin or management key the Usage card (Stats tab) also shows the account's own figures. Keys are kept in a private file on this station and never shown again. Use read-only keys where the provider offers them.</div><div class="settings">
+<div class="row2"><label><span>xAI management key <span class="v" id="k_xai"></span></span><input class="txt" id="key_xai" type="password" autocomplete="off" placeholder="paste to set; empty keeps it"></label>
+<label>xAI team ID (optional)<input class="txt" id="xai_team" maxlength="64" spellcheck="false"></label></div>
+<div class="row2"><label><span>OpenAI admin key <span class="v" id="k_openai"></span></span><input class="txt" id="key_openai" type="password" autocomplete="off" placeholder="paste to set; empty keeps it"></label>
+<label><span>Anthropic admin key <span class="v" id="k_anthropic"></span></span><input class="txt" id="key_anthropic" type="password" autocomplete="off" placeholder="paste to set; empty keeps it"></label></div>
+<div class="btns"><button class="btn" id="keys_save">Save keys</button><button class="btn ghost" id="keys_clear">Remove all keys</button></div></div></div>
+</div></section>
 <section data-tab="log" hidden><div class="card"><h2>Log</h2><div class="log" id="log"></div></div></section>
 </main>
 <script>
@@ -105,7 +125,8 @@ const fmt={announce_quiet_min:v=>v+" min",tx_gain:v=>"×"+(+v).toFixed(1),thresh
 function esc(s){return (s||"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
 function render(){if(!S)return;const on=S.settings.enabled;
  for(const [c,v] of [["nm",S.name],["wp",S.wake_phrase],["cs",S.callsign]])document.querySelectorAll("."+c).forEach(e=>{if(e.textContent!==v)e.textContent=v});
- $("status").className="pill "+(S.on_air?"air":on?"on":"off");$("statustext").textContent=S.on_air?"Transmitting":on?"Listening for “"+S.wake_phrase+"”":"Off: not answering";
+ const live=on&&!S.off_switch&&S.on_air_now;$("status").className="pill "+(S.on_air?"air":live?"on":"off");
+ $("statustext").textContent=S.on_air?"Transmitting":S.off_switch?"Off: the off switch is on":!on?"Off: not answering":!S.on_air_now?"Outside the on-air hours":"Listening for “"+S.wake_phrase+"”";
  $("toggle").textContent=on?"Turn off":"Turn on";$("toggle").className="switch"+(on?"":" off");
  $("lastrx").textContent=S.last_rx?("Last heard "+S.last_rx):"";
  for(const k of ["q","a","f","r"])$("s_"+k).textContent=S.stats[k]||0;
@@ -113,7 +134,7 @@ function render(){if(!S)return;const on=S.settings.enabled;
  if(Date.now()-editing>4000){for(const k of ["voice","id_style","follow_s","ack","demo_capture","wake_capture"])$(k).value=String(S.settings[k]);
   $("announce_sel").value=S.settings.announce?String(S.settings.announce_every_min):"0";
   for(const k of ["tx_gain","threshold","context_s","rate_max","max_reply_s","announce_quiet_min"]){if(S.settings[k]==null)continue;$(k).value=S.settings[k];$("v_"+k).textContent=fmt[k](S.settings[k])}}
- anRender();$("c_priv").textContent=S.say_callsigns?"Shown here; the assistant may also name the most-heard calls on the air (stats.say_callsigns).":"Private: only on this page, never on the air.";
+ anRender();awRender();stRender();usageRender();$("c_priv").textContent=S.say_callsigns?"Shown here; the assistant may also name the most-heard calls on the air (stats.say_callsigns).":"Private: only on this page, never on the air.";
  const key=JSON.stringify(S.qa.map(q=>q.id+q.result));if(key!==lastQa){lastQa=key;
   $("qa").innerHTML=S.qa.length?S.qa.map(q=>`<div class="q"><div class="meta"><span>${esc(q.time)}</span>
   <span class="tag ${q.transmitted?"tx":"no"}">${q.transmitted?"ON AIR":"NOT SENT"}</span><span>${esc(q.result)}</span>${q.secs?`<span>${q.secs.toFixed(1)} s</span>`:""}</div>
@@ -147,19 +168,40 @@ function sounds(){const k=S.sounds.map(s=>s.id).join()+S.settings.ack_sound;if(k
  <div><b>${esc(s.name)}</b><small>${esc(s.desc)}</small></div><button class="use" data-u="${s.id}">${s.id===S.settings.ack_sound?"In use":"Use"}</button></div>`).join("");
  $("sounds").querySelectorAll("[data-p]").forEach(b=>b.onclick=()=>{sndAudio.src="/audio/ack_"+b.dataset.p+".wav";sndAudio.play()});
  $("sounds").querySelectorAll("[data-u]").forEach(b=>b.onclick=()=>{sndKey="";save({ack_sound:b.dataset.u,ack:true})})}
-const DAYS=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];let anDays=[],anWins=[],anDirty=0;
+const DAYS=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
 function anRender(){const a=S.announce||{},st=S.settings;
- $("an_status").textContent=!st.announce?"Off.":(a.in_schedule?"On: inside the schedule now.":"On, but outside the schedule right now.")+(a.last?" Last played "+a.last+".":"")+(a.pending?" Waiting for a quiet moment to play…":"");
- $("an_text").textContent=a.text||"";
- if(Date.now()-anDirty>8000){anDays=[...(st.announce_days||[])];anWins=(st.announce_windows||[]).map(w=>[...w]);
-  if(document.activeElement!==$("an_greet"))$("an_greet").value=st.announce_greeting||"";if(document.activeElement!==$("an_role"))$("an_role").value=st.announce_role||"";anDraw()}}
-function anDraw(){$("an_days").innerHTML=DAYS.map((d,i)=>`<button class="${anDays.includes(i)?"on":""}" data-d="${i}">${d}</button>`).join("");
- $("an_days").querySelectorAll("[data-d]").forEach(b=>b.onclick=()=>{anDirty=Date.now();const i=+b.dataset.d;anDays=anDays.includes(i)?anDays.filter(x=>x!==i):[...anDays,i];anDraw()});
- $("an_wins").innerHTML=anWins.length?anWins.map((w,i)=>`<div class="win"><input type="time" value="${w[0]}" data-w="${i}" data-e="0"> to <input type="time" value="${w[1]==="24:00"?"23:59":w[1]}" data-w="${i}" data-e="1"><button data-x="${i}" aria-label="Remove">✕</button></div>`).join(""):'<div class="sub">No time windows: no self-introductions.</div>';
- $("an_wins").querySelectorAll("input").forEach(el=>el.onchange=()=>{anDirty=Date.now();anWins[+el.dataset.w][+el.dataset.e]=el.value});
- $("an_wins").querySelectorAll("[data-x]").forEach(b=>b.onclick=()=>{anDirty=Date.now();anWins.splice(+b.dataset.x,1);anDraw()})}
-$("an_add").onclick=()=>{anDirty=Date.now();anWins.push(["16:00","21:00"]);anDraw()};
-$("an_savesched").onclick=()=>{anDirty=0;save({announce_days:anDays,announce_windows:anWins.map(w=>[w[0],w[1]==="23:59"?"24:00":w[1]])})};
+ $("an_status").textContent=!st.announce?"Off.":(a.in_schedule?"On: inside the on-air hours now.":"On, but outside the on-air hours right now.")+(a.last?" Last played "+a.last+".":"")+(a.pending?" Waiting for a quiet moment to play…":"");
+ $("an_text").textContent=a.text||"";$("an_hours").textContent="On-air hours: "+hoursText(st)+".";
+ if(document.activeElement!==$("an_greet"))$("an_greet").value=st.announce_greeting||"";if(document.activeElement!==$("an_role"))$("an_role").value=st.announce_role||""}
+function hoursText(st){const d=st.on_air_days||[],w=st.on_air_windows||[];if(!d.length||!w.length)return "none (it never answers)";
+ const days=d.length===7?"every day":d.map(i=>DAYS[i]).join(", ");return days+", "+w.map(x=>x[0]+"–"+x[1]).join(" and ")}
+let awDays=[],awWins=[],awDirty=0;
+function awRender(){const st=S.settings;$("aw_status").textContent=S.on_air_now?"On the air now.":"Outside the on-air hours now: it stays quiet.";
+ if(Date.now()-awDirty>8000){awDays=[...(st.on_air_days||[])];awWins=(st.on_air_windows||[]).map(w=>[...w]);awDraw()}}
+function awDraw(){$("aw_days").innerHTML=DAYS.map((d,i)=>`<button class="${awDays.includes(i)?"on":""}" data-d="${i}">${d}</button>`).join("");
+ $("aw_days").querySelectorAll("[data-d]").forEach(b=>b.onclick=()=>{awDirty=Date.now();const i=+b.dataset.d;awDays=awDays.includes(i)?awDays.filter(x=>x!==i):[...awDays,i];awDraw()});
+ $("aw_wins").innerHTML=awWins.length?awWins.map((w,i)=>`<div class="win"><input type="time" value="${w[0]}" data-w="${i}" data-e="0"> to <input type="time" value="${w[1]==="24:00"?"23:59":w[1]}" data-w="${i}" data-e="1"><button data-x="${i}" aria-label="Remove">✕</button></div>`).join(""):'<div class="sub">No time windows: it never answers.</div>';
+ $("aw_wins").querySelectorAll("input").forEach(el=>el.onchange=()=>{awDirty=Date.now();awWins[+el.dataset.w][+el.dataset.e]=el.value});
+ $("aw_wins").querySelectorAll("[data-x]").forEach(b=>b.onclick=()=>{awDirty=Date.now();awWins.splice(+b.dataset.x,1);awDraw()})}
+$("aw_add").onclick=()=>{awDirty=Date.now();awWins.push(["07:00","22:00"]);awDraw()};
+$("aw_save").onclick=()=>{awDirty=0;save({on_air_days:awDays,on_air_windows:awWins.map(w=>[w[0],w[1]==="23:59"?"24:00":w[1]])})};
+const ST=["st_call","st_owner","st_name","xai_team","key_xai","key_openai","key_anthropic"];let stDirty=0;
+function stRender(){const st=S.settings;$("id_voice_opt").textContent="Voice ("+(st.station_call||S.callsign)+" in the voice)";
+ for(const p of ["xai","openai","anthropic"])$("k_"+p).textContent=S.usage&&S.usage.keys&&S.usage.keys[p]?"(set)":"(not set)";
+ if(Date.now()-stDirty>8000&&!ST.map($).includes(document.activeElement)){$("st_call").value=st.station_call||"";$("st_owner").value=st.owner_call||"";
+  $("st_name").value=st.owner_name||"";$("xai_team").value=st.xai_team_id||""}}
+ST.forEach(id=>$(id).oninput=()=>stDirty=Date.now());
+$("st_save").onclick=()=>{stDirty=0;save({station_call:$("st_call").value,owner_call:$("st_owner").value,owner_name:$("st_name").value})};
+$("keys_save").onclick=()=>{stDirty=0;const d={xai_team_id:$("xai_team").value};for(const p of [["xai","xai_mgmt_key"],["openai","openai_admin_key"],["anthropic","anthropic_admin_key"]]){const v=$("key_"+p[0]).value.trim();if(v)d[p[1]]=v;$("key_"+p[0]).value=""}save(d)};
+$("keys_clear").onclick=()=>{if(confirm("Remove every provider key from this station?"))save({xai_mgmt_key:"",openai_admin_key:"",anthropic_admin_key:""})};
+function usageRender(){const U=S.usage;if(!U)return;const u=U.local||{},P=["today","week","month"];
+ const row=(l,f)=>`<tr><td>${l}</td>${P.map(p=>`<td>${u[p]?f(u[p]):"–"}</td>`).join("")}</tr>`,n=x=>(+x).toLocaleString();
+ $("usage").innerHTML=row("Answers on the air",x=>x.answers)+row("Calls to the AI",x=>x.ai_calls)
+  +row("Audio to the AI (min)",x=>x.audio_in_min)+row("Audio from the AI (min)",x=>x.audio_out_min)+row("Speech-to-text (min)",x=>x.stt_min)
+  +row("Tool calls",x=>Object.entries(x.tools||{}).map(([k,v])=>esc(k.replace(/_/g," "))+" "+v).join(", ")||"0")
+  +row("Tokens in / out",x=>x.tokens_reported?n(x.tokens_in)+" / "+n(x.tokens_out):"not reported");
+ $("prov").innerHTML=(U.provider||[]).map(p=>`<div><b>${esc(p.name)} account${p.cycle?", "+esc(p.cycle):""}:</b> `+(p.pending?"checking…":p.error?`<span class="err">couldn't read (${esc(p.error)})</span>`:
+  p.percent!=null?`<b>${p.percent}%</b> of the monthly limit used`:p.spend_usd!=null?`$${(+p.spend_usd).toFixed(2)} this month`:"no figure")+(p.checked?` · checked ${esc(p.checked)}`:"")+"</div>").join("")}
 $("an_saveword").onclick=()=>save({announce_greeting:$("an_greet").value,announce_role:$("an_role").value});
 $("an_play").onclick=async()=>{if(!confirm("Play the self-introduction on the air now?"))return;try{const r=await fetch("/api/announce_now",{method:"POST"});if(!r.ok)throw new Error(r.status);toast("Queued: plays at the next quiet moment");poll()}catch(e){toast("Couldn't: "+e.message,true)}};
 $("announce_sel").onchange=e=>{editing=Date.now();const v=+e.target.value;save(v?{announce:true,announce_every_min:v}:{announce:false})};

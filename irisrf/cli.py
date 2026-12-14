@@ -56,7 +56,8 @@ def cmd_ask(a) -> None:
     cfg = _cfg(a.config)
     backend = make_backend(cfg, print)
     web = cfg.assistant.web_search and backend.supports_web_search
-    base = prompt.base_instructions(cfg, web)
+    st = cfg.station
+    base = prompt.base_instructions(cfg, web) + prompt.station_line(st.callsign, st.licensee, st.operator_name)
     if hasattr(backend, "base_instructions"):
         backend.base_instructions = base
     called = called_regex(cfg.assistant.aliases)
@@ -65,6 +66,8 @@ def cmd_ask(a) -> None:
                                                         called=lambda s: bool(called.search(s or "")), log=print))
     write_wav(a.out, ans.audio)
     print(f"heard: {ans.heard}\nanswer: {ans.text}\nseconds: {len(ans.audio) / RATE:.1f} -> {a.out}")
+    if ans.tools or ans.usage:
+        print(f"tools: {', '.join(ans.tools) or 'none'}  tokens: {ans.usage or 'not reported'}")
 
 
 def cmd_sounds(a) -> None:

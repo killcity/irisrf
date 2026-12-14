@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import random
+import re
 import tempfile
 import time
 
@@ -74,9 +75,10 @@ class DemoSource:
         self.settings = {"enabled": True, "voice": "iris", "id_style": "voice", "tx_gain": 1.6, "threshold": 0.5,
                          "context_s": 300.0, "follow_s": 30.0, "rate_max": 15, "max_reply_s": 45.0, "ack": True,
                          "ack_sound": "bell_soft", "announce": True, "announce_every_min": 120.0,
-                         "announce_quiet_min": 15.0, "announce_windows": [["08:00", "12:00"], ["16:00", "21:00"]],
-                         "announce_days": [0, 1, 2, 3, 4, 5, 6],
+                         "announce_quiet_min": 15.0,
                          "announce_greeting": "Welcome to the Anytown repeater!", "announce_role": "the club's helper",
+                         "on_air_windows": [["00:00", "24:00"]], "on_air_days": [0, 1, 2, 3, 4, 5, 6],   # all day: screenshots at any hour
+                         "station_call": STATION, "owner_call": "K0TEST", "owner_name": "Sam", "xai_team_id": "",
                          "demo_capture": False, "wake_capture": False}
         self._played = now - 5400
         self.hist_dir = tempfile.mkdtemp(prefix="irisrf-demo-")
@@ -97,9 +99,14 @@ class DemoSource:
         for i, (heard, answer, result) in enumerate(QA):
             t = now - (len(QA) - i) * rng.uniform(900, 1500)
             tx = result == "answered"
-            recs.append({"id": time.strftime("%Y%m%d%H%M%S00", time.gmtime(t)), "t": t, "result": result,
+            tool = (["lookup_callsign"] if "look up" in heard else ["web_search"] if re.search(r"weather|news|bands", heard)
+                    else ["repeater_stats"] if "busiest" in heard else [])
+            secs_q = round(rng.uniform(3, 8), 1)
+            recs.append({"secs_q": secs_q, "secs_a": round(len(answer) / 14 + 0.6, 1) if answer else 0.0, "tools": tool,
+                         "tokens": {"input_tokens": rng.randint(1800, 2600), "output_tokens": rng.randint(60, 140),
+                                    "total_tokens": 0},"id": time.strftime("%Y%m%d%H%M%S00", time.gmtime(t)), "t": t, "result": result,
                          "asked": True, "transmitted": tx, "heard": heard, "answer": answer, "wake": True,
-                         "wake_score": round(rng.uniform(0.78, 1.0), 3), "secs_rx": round(rng.uniform(3, 8), 1),
+                         "wake_score": round(rng.uniform(0.78, 1.0), 3), "secs_rx": secs_q,
                          "secs_tx": round(len(answer) / 14 + 1.6, 1) if tx else None,
                          "t_wait": round(rng.uniform(0.8, 1.0), 2), "t_wake": round(rng.uniform(0.35, 0.6), 2),
                          "t_ai": round(rng.uniform(1.6, 3.2), 2), "t_total": round(rng.uniform(2.8, 4.5), 2)})
@@ -108,6 +115,9 @@ class DemoSource:
             recs.append({"id": time.strftime("%Y%m%d%H%M%S00", time.gmtime(t)), "t": t, "result": "false trigger",
                          "asked": True, "transmitted": False, "heard": heard, "answer": "", "wake": True,
                          "wake_score": score, "secs_rx": 4.2})
+        for r in recs:
+            if r.get("tokens"):
+                r["tokens"]["total_tokens"] = r["tokens"]["input_tokens"] + r["tokens"]["output_tokens"]
         recs.sort(key=lambda r: r["t"])
         self.recs = recs
         self.events = [time.strftime("%H:%M:%S ", time.localtime(r["t"])) + self._event(r) for r in recs[-60:]]
@@ -122,6 +132,20 @@ class DemoSource:
 
     def voices(self) -> list[dict]:
         return VOICES
+
+    def on_air(self, now: float | None = None) -> bool:
+        from .engine import Engine
+        return Engine.on_air(self, now)
+
+    def off_switch(self) -> bool:
+        return False
+
+    def usage_info(self) -> dict:
+        from .usage import summary
+        return {"local": summary(self.recs, stt_min_s=1.5),
+                "provider": [{"provider": "xai", "name": "xAI", "checked": time.strftime("%H:%M"), "percent": 23.4,
+                              "spend_usd": 11.7, "limit_usd": 50.0, "cycle": time.strftime("%Y-%m")}],
+                "keys": {"xai": True, "openai": False, "anthropic": False}}
 
     def announce_info(self) -> dict:
         from .engine import Engine

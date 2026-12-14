@@ -11,6 +11,9 @@ id_style = "voice"          # "voice" (the callsign in the assistant's voice) or
 id_text = ""                # what the voice ID says; "" = the callsign spelled out
 cw_wpm = 22
 cw_tone_hz = 750
+licensee = ""                # the licensee / control operator's callsign ("" = the station callsign)
+operator_name = ""           # optional; the assistant may say it when asked whose station this is
+# callsign, licensee and operator_name can also be changed on the web page (Settings, Station); those values win
 
 [node]
 number = "1999"                       # your AllStar node number
@@ -60,7 +63,7 @@ former_aliases = []                    # spellings of the old name (default: for
 
 [limits]
 max_reply_s = 45
-rate_max = 15                          # answers per rate_window_s
+rate_max = 15                          # answers per rate_window_s (15 per 10 minutes: rarely reached)
 rate_window_s = 600
 rate_gap_s = 15
 context_s = 300                        # follow-up questions within 5 minutes share context
@@ -74,14 +77,21 @@ enabled = true
 sound = "chirp"                        # chirp, morse_r, quindar, scifi, robot, sweep, cyberpunk, bell, bell_rise,
                                        # bell_trio, bell_soft, bell_alert
 
-[announce]                             # self-introductions; all of this can also be changed on the web page
+[on_air]                               # on-air hours: when it answers AND introduces itself (also on the web page)
+windows = [["07:00", "22:00"]]         # local times; a window may run past midnight (["22:00", "02:00"])
+days = [0, 1, 2, 3, 4, 5, 6]           # Monday = 0
+
+[announce]                             # self-introductions (inside the on-air hours); also changeable on the web page
 enabled = false
 every_min = 120
 quiet_min = 15                         # only after nothing was heard for this many minutes
-windows = [["08:00", "21:00"]]         # local times; a window may run past midnight (["22:00", "02:00"])
-days = [0, 1, 2, 3, 4, 5, 6]           # Monday = 0
 greeting = ""                          # opens the introduction, e.g. "Welcome to the Anytown repeater!"
 chime = true                           # the acknowledgement sound first
+
+[usage]                                # the usage meter (Stats tab)
+provider = true                        # show provider account usage once an admin key is entered on the web page
+refresh_min = 15                       # how often provider figures are fetched
+xai_team_id = ""                       # xAI only; "" = asked from the management key
 
 [capture]                              # private recordings of OTHER OPERATORS' voices: read docs/PRIVACY.md first
 demo = false                           # each answered exchange (question + answer audio) in <data_dir>/demo

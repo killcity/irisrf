@@ -113,5 +113,7 @@ def morse(text: str, wpm: float = 22.0, tone: float = 750.0, sr: int = RATE, amp
 
 
 def spell_out(callsign: str) -> str:
-    """"N0CALL" -> "N 0 C A L L." (how a voice ID should be read; TTS voices may read a callsign as a word otherwise)."""
-    return " ".join(c for c in callsign.upper() if c.isalnum()) + "."
+    """"N0CALL" -> "N 0 C A L L.", "N0CALL/M" -> "N 0 C A L L stroke M." (how a voice ID should be read; TTS voices may
+    read a callsign as a word otherwise)."""
+    parts = [" ".join(c for c in p if c.isalnum()) for p in callsign.upper().split("/")]
+    return " stroke ".join(p for p in parts if p) + "."

@@ -93,6 +93,16 @@ def base_instructions(cfg: Config, web_search: bool, stats_tool: bool = False) -
     return text
 
 
+def station_line(call: str, owner: str = "", name: str = "") -> str:
+    """Whose station this is, added to every session's instructions (the web page can change it at any time)."""
+    if not call:
+        return ""
+    owner = owner or call
+    who = owner + (f" ({name})" if name else "")
+    return (f"\n- If someone asks whose station or repeater this is: this station's callsign is {call}, and its licensee "
+            f"and control operator is {who}. Only say it when asked; the ID after each answer is automatic.")
+
+
 def with_context(base: str, history: list[str], followup: bool) -> str:
     """The instructions for one question: the recent conversation (text only) and the no-wake-word note."""
     text = base

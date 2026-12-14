@@ -22,6 +22,11 @@ class Station:
     id_text: str = ""                  # what the voice ID says; default: the callsign spelled out ("N 0 C A L L.")
     cw_wpm: float = 22.0
     cw_tone_hz: float = 750.0
+    # The licensee / control operator (default: the station callsign) and, optionally, their name. Both go into the
+    # assistant's instructions so it can say whose station this is. Callsign, licensee and name can also be changed
+    # on the web page (Settings, Station); the page's values are kept in <data_dir>/settings.json and win.
+    licensee: str = ""
+    operator_name: str = ""
 
 
 @dataclass
@@ -127,14 +132,30 @@ class Tracker:
 @dataclass
 class Announce:
     """Self-introductions: now and then, when the frequency has been quiet, the assistant says who it is and how to
-    call it (then the station ID). Off by default; every value here can also be changed on the web page."""
+    call it (then the station ID). Off by default; every value here can also be changed on the web page. It follows
+    the on-air hours ([on_air]); "Play now" on the web page doesn't."""
     enabled: bool = False
     every_min: float = 120.0
     quiet_min: float = 15.0            # only after nothing was heard for this long
-    windows: list[list[str]] = field(default_factory=lambda: [["08:00", "21:00"]])   # local "HH:MM" pairs; may wrap midnight
-    days: list[int] = field(default_factory=lambda: [0, 1, 2, 3, 4, 5, 6])          # Monday = 0
     greeting: str = ""                 # opens the introduction, e.g. "Welcome to the Anytown repeater!"
     chime: bool = True                 # the acknowledgement sound first
+
+
+@dataclass
+class OnAir:
+    """On-air hours: when the assistant answers (wake word, follow-ups, transcript rescues) and introduces itself.
+    Outside them it stays quiet. Also changeable on the web page (Settings, On-air hours)."""
+    windows: list[list[str]] = field(default_factory=lambda: [["07:00", "22:00"]])   # local "HH:MM" pairs; may wrap midnight
+    days: list[int] = field(default_factory=lambda: [0, 1, 2, 3, 4, 5, 6])          # Monday = 0
+
+
+@dataclass
+class Usage:
+    """The usage meter. Provider account usage (optional) needs admin/management keys, entered on the web page and
+    kept in <data_dir>/secrets/provider-keys.json (mode 0600), never sent back to the page."""
+    provider: bool = True              # show provider account usage when a key has been entered
+    refresh_min: float = 15.0          # how often the provider figures are fetched
+    xai_team_id: str = ""              # xAI: the team ID (default: asked from the key itself)
 
 
 @dataclass
@@ -167,6 +188,8 @@ class Config:
     ack: Ack = field(default_factory=Ack)
     tracker: Tracker = field(default_factory=Tracker)
     announce: Announce = field(default_factory=Announce)
+    on_air: OnAir = field(default_factory=OnAir)
+    usage: Usage = field(default_factory=Usage)
     capture: Capture = field(default_factory=Capture)
     stats: Stats = field(default_factory=Stats)
     data_dir: str = "/data"
@@ -201,8 +224,8 @@ def load(path: str | os.PathLike | None) -> Config:
             raw = tomllib.load(f)
     cfg = Config()
     classes = {"station": Station, "node": Node, "ami": Ami, "web": Web, "wake": Wake, "assistant": Assistant,
-               "limits": Limits, "ack": Ack, "tracker": Tracker, "announce": Announce, "capture": Capture,
-               "stats": Stats}
+               "limits": Limits, "ack": Ack, "tracker": Tracker, "announce": Announce, "on_air": OnAir,
+               "usage": Usage, "capture": Capture, "stats": Stats}
     for k, v in raw.items():
         if k in classes:
             setattr(cfg, k, _fill(classes[k], v, k))

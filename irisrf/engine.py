@@ -51,6 +51,8 @@ SETTING_LIMITS = {"tx_gain": (1.0, 2.5), "threshold": (0.05, 0.95), "context_s":
                   "announce_quiet_min": (3, 60)}
 BOOL_SETTINGS = ("enabled", "ack", "announce", "demo_capture", "wake_capture")
 HHMM = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
+CALLSIGN = re.compile(r"[A-Z0-9]{1,3}\d[A-Z0-9]{0,4}[A-Z](/[A-Z0-9]{1,4})?")
+KEY_SETTINGS = {"xai_mgmt_key": "xai", "openai_admin_key": "openai", "anthropic_admin_key": "anthropic"}
 WAKECAP_LABELS = ("wake", "missed", "false_wake", "near_miss", "unverified")
 
 
@@ -84,20 +86,19 @@ class Engine:
             from .stats import stats_tool
             self.backend.extra_tools = [t for t in getattr(self.backend, "extra_tools", []) if t.name != "repeater_stats"]
             self.backend.extra_tools.append(stats_tool(self, cfg.stats.say_callsigns))
-        self.base_instructions = prompt.base_instructions(cfg, cfg.assistant.web_search and
-                                                          self.backend.supports_web_search, stats_tool=cfg.stats.tool)
-        if hasattr(self.backend, "base_instructions"):
-            self.backend.base_instructions = self.base_instructions
-        lim = cfg.limits
+        self._base = prompt.base_instructions(cfg, cfg.assistant.web_search and self.backend.supports_web_search,
+                                              stats_tool=cfg.stats.tool)
+        lim, st = cfg.limits, cfg.station
         self.settings = {"enabled": True, "voice": self.backend.voice, "id_style": cfg.station.id_style,
                          "tx_gain": lim.tx_gain, "threshold": cfg.wake.threshold, "context_s": lim.context_s,
                          "follow_s": lim.follow_s, "rate_max": lim.rate_max, "max_reply_s": lim.max_reply_s,
                          "ack": cfg.ack.enabled, "ack_sound": cfg.ack.sound,
                          "announce": cfg.announce.enabled, "announce_every_min": cfg.announce.every_min,
-                         "announce_quiet_min": cfg.announce.quiet_min,
-                         "announce_windows": [list(w) for w in cfg.announce.windows],
-                         "announce_days": list(cfg.announce.days), "announce_greeting": cfg.announce.greeting,
+                         "announce_quiet_min": cfg.announce.quiet_min, "announce_greeting": cfg.announce.greeting,
                          "announce_role": cfg.assistant.role,
+                         "on_air_windows": [list(w) for w in cfg.on_air.windows], "on_air_days": list(cfg.on_air.days),
+                         "station_call": st.callsign.upper(), "owner_call": (st.licensee or st.callsign).upper(),
+                         "owner_name": st.operator_name, "xai_team_id": cfg.usage.xai_team_id,
                          "demo_capture": cfg.capture.demo, "wake_capture": cfg.capture.wake}
         self._announce = {"last": time.time(), "played": None, "force": False}   # not right after a (re)start
         self._wcap: dict[str, tuple] = {}   # transmissions waiting for their wake capture label
@@ -113,6 +114,10 @@ class Engine:
         self.recs: list[dict] = []
         self._voice_cache: list[dict] | None = None
         self.hist_dir = cfg.data("history")
+        from .usage import KeyStore, ProviderMeter
+        self.keys = KeyStore(cfg.data(os.path.join("secrets", "provider-keys.json")))
+        self.provider_meter = ProviderMeter(self.keys, lambda: self.settings.get("xai_team_id", ""),
+                                            refresh_s=cfg.usage.refresh_min * 60, log=self.log)
         self.load_settings()
         self.load_activity()
         self.write_sounds()
@@ -163,14 +168,16 @@ class Engine:
         return fn
 
     def id_file(self) -> str:
-        """The station ID clip played after every answer: Morse (made here) or the callsign in the current voice."""
-        st = self.cfg.station
+        """The station ID clip played after every answer: Morse (made here) or the callsign in the current voice
+        ("stroke" for a /suffix). Made once per callsign and kept."""
+        st, call = self.cfg.station, str(self.settings["station_call"])
         if self.settings["id_style"] == "cw":
-            fn = f"id_cw_{_slug(st.callsign)}_{int(st.cw_wpm)}.wav"
+            fn = f"id_cw_{_slug(call)}_{int(st.cw_wpm)}_{int(st.cw_tone_hz)}.wav"
             if not os.path.exists(self._play(fn)):
-                write_wav(self._play(fn), morse(st.callsign, st.cw_wpm, st.cw_tone_hz))
+                write_wav(self._play(fn), morse(call, st.cw_wpm, st.cw_tone_hz))
             return fn
-        return self.spoken_clip("id", st.id_text or spell_out(st.callsign))
+        custom = st.id_text if st.id_text and call == st.callsign.upper() else ""   # id_text is for the config's callsign
+        return self.spoken_clip("id", custom or spell_out(call))
 
     # ---------------------------------------------------------------- the node: queue clips, keep it keyed
     def _queue(self, name: str, secs: float) -> None:
@@ -238,8 +245,12 @@ class Engine:
         return len(out) / RATE
 
     # ---------------------------------------------------------------- one transmission
+    def off_switch(self) -> bool:
+        """The OFF file in the data directory (see README): wins over the web page's switch."""
+        return os.path.exists(self.cfg.data("OFF"))
+
     def off(self) -> bool:
-        return os.path.exists(self.cfg.data("OFF")) or not self.settings["enabled"]
+        return self.off_switch() or not self.settings["enabled"]
 
     def handle(self, paths: list[str], key: str) -> None:
         """One received transmission. Its record (no words kept unless the assistant was asked) goes to the activity
@@ -312,7 +323,7 @@ class Engine:
 
     def rescue(self, key: str, text: str, wav: bytes) -> None:
         """The background transcript has the assistant's name but the wake model missed it: answer it now."""
-        if key in self._woke or not self.called.search(text or "") or self.off():
+        if key in self._woke or not self.called.search(text or "") or self.off() or not self.on_air():
             return
         x, sr = read_wav(wav)
         if archive.key_time(key) + len(x) / sr < time.time() - 30:
@@ -364,6 +375,10 @@ class Engine:
             rec["result"] = "off"
             self.log("switched off: not answering")
             return
+        if not self.on_air():
+            rec["result"] = "outside hours"
+            self.log("outside the on-air hours: not answering")
+            return
         if len(x) - int(t * sr) < (0.5 if not follow else 1.5) * sr:
             rec["result"] = "too short"
             self.log("too short")
@@ -373,7 +388,7 @@ class Engine:
         q = resample(x, sr, RATE)   # the whole transmission, wake phrase included: the name check needs it
         conv = self.conv
         ctx = AskContext(
-            instructions=prompt.with_context(self.base_instructions, conv["history"], follow),
+            instructions=prompt.with_context(self.instructions(), conv["history"], follow),
             followup=follow, on_slow=None if follow else self.say_checking,
             on_heard=None if follow else (lambda: self.chirp(key)),
             called=lambda s: bool(self.called.search(s or "")), slow_s=self.cfg.limits.slow_s,
@@ -386,7 +401,12 @@ class Engine:
             self.log("backend error:", repr(e)[:300])
             return
         heard, text, audio = ans.heard.strip(), ans.text.strip(), ans.audio
-        rec.update(asked=True, heard=heard, answer=text, t_ai=round(time.time() - t0, 2))
+        rec.update(asked=True, heard=heard, answer=text, t_ai=round(time.time() - t0, 2),
+                   secs_q=round(len(q) / RATE, 1), secs_a=round(len(audio) / RATE, 1), tools=list(ans.tools))
+        if ans.usage:
+            rec["tokens"] = dict(ans.usage)
+        if self.backend.name == "pipeline":
+            rec["stt_s"] = rec["secs_q"]   # the pipeline transcribes the question itself
         self.log(f"heard: {heard!r}  answer ({time.time() - t0:.1f}s): {text!r}")
         if not heard:
             rec["result"] = "no words"
@@ -440,19 +460,46 @@ class Engine:
             conv["until"] = time.time() + secs + float(self.settings["follow_s"])   # opens when the answer is played
 
     # ---------------------------------------------------------------- settings (changed from the web page)
+    def instructions(self) -> str:
+        """The base instructions plus whose station this is (from the settings: the web page can change it)."""
+        st = self.settings
+        return self._base + prompt.station_line(st.get("station_call", ""), st.get("owner_call", ""),
+                                                 st.get("owner_name", ""))
+
     def apply_settings(self) -> None:
         self.backend.voice = str(self.settings["voice"])
         if self.wake is not None:
             self.wake.threshold = float(self.settings["threshold"])
+        if hasattr(self.backend, "base_instructions"):
+            self.backend.base_instructions = self.instructions()   # a warm connection is set up with these
 
     def update_settings(self, d: dict) -> dict:
+        d = dict(d)
+        keys = {KEY_SETTINGS[k]: str(d.pop(k) or "").strip() for k in list(d) if k in KEY_SETTINGS}
+        for prov, key in keys.items():   # secrets: into the 0600 key file, never into settings.json or the page
+            self.keys.set(prov, key)
+            self.log(f"{prov} usage key {'saved' if key else 'removed'} from the web page")
+        if keys:
+            self.provider_meter.refresh_soon()
         new = dict(self.settings)
         for k, v in d.items():
             if k not in new:
                 continue
             if k in BOOL_SETTINGS:
                 new[k] = bool(v)
-            elif k == "announce_windows":
+            elif k in ("station_call", "owner_call"):
+                c = re.sub(r"\s", "", str(v)).upper()
+                if not CALLSIGN.fullmatch(c):
+                    raise ValueError(f"{c or 'that'} doesn't look like a callsign")
+                new[k] = c
+            elif k == "owner_name":
+                new[k] = re.sub(r"[\x00-\x1f]", " ", str(v)).strip()[:40]
+            elif k == "xai_team_id":
+                t = str(v).strip()
+                if t and not re.fullmatch(r"[A-Za-z0-9-]{8,64}", t):
+                    raise ValueError("bad team ID")
+                new[k] = t
+            elif k == "on_air_windows":
                 ws = []
                 for w in list(v)[:6]:
                     a, b = str(w[0]), str(w[1])
@@ -460,7 +507,7 @@ class Engine:
                         raise ValueError("times must be HH:MM and a window can't start and end at the same time")
                     ws.append([a, b])
                 new[k] = ws
-            elif k == "announce_days":
+            elif k == "on_air_days":
                 new[k] = sorted({int(d) for d in v if 0 <= int(d) <= 6})
             elif k in ("announce_greeting", "announce_role"):
                 txt = re.sub(r"[\x00-\x1f]", " ", str(v)).strip()
@@ -483,7 +530,7 @@ class Engine:
         old = dict(self.settings)
         self.settings.update(new)
         self.apply_settings()
-        if new["id_style"] != old["id_style"] or new["voice"] != old["voice"]:
+        if any(new[k] != old[k] for k in ("id_style", "voice", "station_call")):
             try:
                 self.id_file()   # make the new ID clip now, so a failure shows here and not on the air
             except Exception:
@@ -603,17 +650,23 @@ class Engine:
             text += f" After I answer, you can keep talking without saying {phrase}. When you're done, say goodbye, {a.name}."
         return text
 
-    def announce_in_schedule(self, now: float | None = None) -> bool:
-        """On one of the chosen days and inside one of the time windows (a window may run past midnight)."""
+    def on_air(self, now: float | None = None) -> bool:
+        """Inside the on-air hours: on one of the chosen days and inside one of the time windows (a window may run
+        past midnight; its early-morning part belongs to the day it started). Answering and self-introductions only
+        happen then."""
         lt = time.localtime(time.time() if now is None else now)
-        m, days = lt.tm_hour * 60 + lt.tm_min, self.settings.get("announce_days") or []
-        for a, b in self.settings.get("announce_windows") or []:
+        m, days = lt.tm_hour * 60 + lt.tm_min, self.settings.get("on_air_days") or []
+        for a, b in self.settings.get("on_air_windows") or []:
             s0, e0 = int(a[:2]) * 60 + int(a[3:]), int(b[:2]) * 60 + int(b[3:])
             if s0 < e0 and s0 <= m < e0 and lt.tm_wday in days:
                 return True
             if s0 > e0 and ((m >= s0 and lt.tm_wday in days) or (m < e0 and (lt.tm_wday - 1) % 7 in days)):
                 return True
         return False
+
+    def announce_in_schedule(self, now: float | None = None) -> bool:
+        """Self-introductions follow the on-air hours (one schedule)."""
+        return self.on_air(now)
 
     def announce_info(self) -> dict:
         last = self._announce.get("played")
@@ -689,6 +742,13 @@ class Engine:
     def web_state(self) -> dict:
         from .stats import web_state
         return web_state(self)
+
+    def usage_info(self) -> dict:
+        from .usage import summary
+        tr = self.cfg.tracker
+        return {"local": summary(self.recs, stt_min_s=tr.min_s if self.tracker is not None else None),
+                "provider": self.provider_meter.state() if self.cfg.usage.provider else [],
+                "keys": self.keys.which()}
 
     # ---------------------------------------------------------------- main loop
     def run(self, sleep: Callable[[float], None] = time.sleep, once: bool = False) -> None:

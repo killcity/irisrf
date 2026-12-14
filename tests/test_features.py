@@ -23,11 +23,13 @@ def test_new_sections_load(tmp_path):
     p = tmp_path / "c.toml"
     p.write_text('[wake]\nmodels = ["/m/hey_old.onnx", "/m/hey_iris.onnx"]\nthresholds = [0.2, 0.5]\n'
                  'phrases = ["Hey Old", "Hey Iris"]\n[assistant]\nformer_name = "Old"\nrole = "the club helper"\n'
-                 '[announce]\nenabled = true\nwindows = [["22:00", "02:00"]]\n[capture]\nwake = true\n'
+                 '[announce]\nenabled = true\n[on_air]\nwindows = [["22:00", "02:00"]]\n[capture]\nwake = true\n'
                  '[stats]\nsay_callsigns = true\n')
     c = config.load(p)
     assert c.wake.all_models() == ["/m/hey_old.onnx", "/m/hey_iris.onnx"] and c.wake.all_phrases()[-1] == "Hey Iris"
     assert c.assistant.all_aliases()[-1] == "old" and c.announce.enabled and c.capture.wake and c.stats.say_callsigns
+    assert c.on_air.windows == [["22:00", "02:00"]]
+    assert config.Config().on_air.windows == [["07:00", "22:00"]] and config.Config().on_air.days == list(range(7))
     assert not config.Config().capture.wake and not config.Config().capture.demo   # private captures off by default
     assert not config.Config().stats.say_callsigns
 
@@ -141,16 +143,16 @@ def at(hh, mm, wday):
 
 def test_schedule_windows_and_overnight(make):  # noqa: F811
     eng = make()
-    eng.settings.update(announce_windows=[["08:00", "12:00"], ["22:00", "02:00"]], announce_days=[0])
-    assert eng.announce_in_schedule(at(9, 0, 0)) and not eng.announce_in_schedule(at(13, 0, 0))
-    assert eng.announce_in_schedule(at(23, 0, 0)) and eng.announce_in_schedule(at(1, 0, 1))   # Monday night, after midnight
-    assert not eng.announce_in_schedule(at(9, 0, 1))
+    eng.settings.update(on_air_windows=[["08:00", "12:00"], ["22:00", "02:00"]], on_air_days=[0])
+    assert eng.on_air(at(9, 0, 0)) and not eng.on_air(at(13, 0, 0))
+    assert eng.on_air(at(23, 0, 0)) and eng.on_air(at(1, 0, 1))   # Monday night, after midnight
+    assert not eng.on_air(at(9, 0, 1))
+    assert eng.announce_in_schedule(at(9, 0, 0)) and not eng.announce_in_schedule(at(9, 0, 1))   # one schedule
 
 
 def test_announce_waits_for_quiet_and_schedule(make):  # noqa: F811
     eng = make()
     eng.settings.update(announce=True, announce_every_min=30, announce_quiet_min=10,
-                        announce_windows=[["00:00", "24:00"]], announce_days=list(range(7)),
                         announce_greeting="Welcome to the Anytown repeater!")
     now = time.time()
     eng._announce["last"] = now - 3600
@@ -175,10 +177,12 @@ def test_play_now_skips_schedule_but_not_a_busy_frequency(make):  # noqa: F811
 
 def test_announce_settings_validated(make):  # noqa: F811
     eng = make()
-    eng.update_settings({"announce_windows": [["07:30", "24:00"]], "announce_days": [6, 0, 9]})
-    assert eng.settings["announce_windows"] == [["07:30", "24:00"]] and eng.settings["announce_days"] == [0, 6]
+    eng.update_settings({"on_air_windows": [["07:30", "24:00"]], "on_air_days": [6, 0, 9]})
+    assert eng.settings["on_air_windows"] == [["07:30", "24:00"]] and eng.settings["on_air_days"] == [0, 6]
     with pytest.raises(ValueError):
-        eng.update_settings({"announce_windows": [["7am", "9pm"]]})
+        eng.update_settings({"on_air_windows": [["7am", "9pm"]]})
+    with pytest.raises(ValueError):
+        eng.update_settings({"on_air_windows": [["09:00", "09:00"]]})
     with pytest.raises(ValueError):
         eng.update_settings({"announce_greeting": "x" * 301})
 

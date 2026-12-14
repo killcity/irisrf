@@ -73,7 +73,12 @@ def web_state(src, now: float | None = None) -> dict:
            "busiest": f'{busiest["h"]}:00 ({busiest["min"]} min)' if busiest and busiest["min"] else "–"}
     calls = src.tracker.summary(day0) if src.tracker else {"calls": [], "checked": 0, "with_id": 0}
     cfg = src.cfg
-    return {"name": cfg.assistant.name, "wake_phrase": cfg.wake.phrase, "callsign": cfg.station.callsign,
+    phrases = cfg.wake.all_phrases()
+    return {"name": cfg.assistant.name, "wake_phrase": phrases[-1], "phrases": phrases,
+            "callsign": src.settings.get("station_call") or cfg.station.callsign,
+            "on_air_now": src.on_air(now) if hasattr(src, "on_air") else True,
+            "off_switch": src.off_switch() if hasattr(src, "off_switch") else False,
+            "usage": src.usage_info() if hasattr(src, "usage_info") else None,
             "node": cfg.node.number,
             "sounds": [{"id": a, "name": b, "desc": c} for a, b, c in sounds.SOUNDS], "repeater": rpt,
             "callsigns": calls, "settings": src.settings, "on_air": now < src.conv["played"], "stats": stats,
