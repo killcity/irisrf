@@ -5,6 +5,14 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.9] - 2026-12-14
+
+### Added
+- Single sign-on through Cloudflare Access: through the tunnel, IrisRF verifies Access's signed token and signs the
+  person in by email, so there is one sign-in instead of two. The sign-in page stays for the LAN.
+- Roles: `admin`, and `operator`, who may only switch the assistant on and off. The page hides what an operator
+  can't use. Switching on or off, settings changes and "play now" are logged with who did them.
+
 ## [0.1.8] - 2026-12-14
 
 ### Changed

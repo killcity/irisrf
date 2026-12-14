@@ -2,6 +2,10 @@
 
 The page polls /api/state every 2 s; settings are POSTed to /api/settings and take effect at the next transmission.
 
+Cloudflare Access (``[web] access_*``): a request that came through the tunnel must carry a valid Access token and an
+email listed in ``access_users``; then that person is signed in with their role (no second sign-in page). Without a
+valid token a tunnelled request gets nothing. On the LAN the sign-in page below is the way in.
+
 Sign-in: /login (password, and an authenticator code when ``[web] totp_file`` is set) gives a signed session cookie
 (auth.py). HTTP Basic auth is off unless ``[web] basic_auth = true`` (browsers keep sending a remembered Basic
 password, which would skip the sign-in page), and even then only on direct connections without TOTP: a request that
@@ -46,6 +50,13 @@ def start(api: Api, bind: str, port: int, user: str) -> ThreadingHTTPServer:
     sessions = auth.Sessions(auth.load_key(opt("session_key_path")))
     limiter, totp = auth.Limiter(), auth.TotpChecker()
     note = getattr(api, "log", None) or (lambda *a: None)
+    access = opt("access")
+    seen: dict[str, float] = {}   # Access users: log each one at most once an hour
+
+    def _seen(email: str, ip: str) -> None:
+        if time.time() - seen.get(email, 0) > 3600:
+            seen[email] = time.time()
+            note(f"web: {email} via Cloudflare Access from {ip}")
 
     def binding(pw: str) -> str:   # a new password or TOTP secret signs everyone out
         return f"{user}\n{pw}\n{opt('totp_secret') or ''}"
@@ -65,6 +76,20 @@ def start(api: Api, bind: str, port: int, user: str) -> ThreadingHTTPServer:
 
         def _https(self) -> bool:
             return self.headers.get("X-Forwarded-Proto", "") == "https" or bool(self.headers.get("Cf-Connecting-IP"))
+
+        def _who(self) -> tuple[str, str] | None:
+            """(name, role) of who is asking, or None. Through the tunnel only Cloudflare Access counts."""
+            if access is not None and self._proxied():
+                email = access.verify(self.headers.get("Cf-Access-Jwt-Assertion", ""))
+                role = access.role(email) if email else None
+                if email and role:
+                    _seen(email, self._ip())
+                    return email, role
+                if email:
+                    note(f"web: {email} passed Cloudflare Access but is not in access_users: refused")
+                return None
+            u = self._user()
+            return (u, "admin") if u else None
 
         def _user(self) -> str | None:
             """Who is signed in (session cookie, or Basic auth on a direct connection), or None."""
@@ -87,8 +112,11 @@ def start(api: Api, bind: str, port: int, user: str) -> ThreadingHTTPServer:
             return None
 
         def _auth(self, page: bool = False) -> bool:
-            if self._user():
+            if self._who():
                 return True
+            if access is not None and self._proxied():
+                return self._send(403, "Not authorized." if page else json.dumps({"error": "not authorized"}),
+                                  "text/plain" if page else "application/json") or False
             if page:
                 self._redirect("/login")
             else:
@@ -156,16 +184,22 @@ def start(api: Api, bind: str, port: int, user: str) -> ThreadingHTTPServer:
                 fn, ctype = ASSET_FILES[m.group(1)]
                 with open(os.path.join(ASSETS, fn), "rb") as f:
                     return self._send(200, f.read(), ctype)
+            tunnel_sso = access is not None and self._proxied()
             if self.path == "/login":
+                if tunnel_sso:
+                    return self._redirect("/")      # Cloudflare Access is the sign-in through the tunnel
                 return self._login_page() if not self._user() or api.password() is None else self._redirect("/")
             if self.path == "/logout":
+                if tunnel_sso:
+                    return self._redirect("/cdn-cgi/access/logout")
                 return self._redirect("/login", f"{COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0")
             if not self._auth(page=self.path in ("/", "/index.html")):
                 return
             if self.path in ("/", "/index.html"):
                 return self._send(200, PAGE, "text/html; charset=utf-8")
             if self.path == "/api/state":
-                return self._send(200, json.dumps(api.state()))
+                name, role = self._who()
+                return self._send(200, json.dumps({**api.state(), "you": {"name": name, "role": role}}))
             m = re.fullmatch(r"/audio/([\w-]+\.wav)", self.path)
             if m:
                 p = api.audio_path(m.group(1))
@@ -181,15 +215,27 @@ def start(api: Api, bind: str, port: int, user: str) -> ThreadingHTTPServer:
             if not self._same_origin():
                 return self._send(403, json.dumps({"error": "cross-site request"}))
             if self.path == "/login":
+                if access is not None and self._proxied():
+                    return self._send(403, json.dumps({"error": "sign in through Cloudflare Access"}))
                 return self._login()
             if not self._auth():
                 return
+            name, role = self._who()
             if self.path == "/api/announce_now":
+                if role != "admin":
+                    return self._send(403, json.dumps({"error": "your login can only switch it on or off"}))
+                note(f"web: play now by {name}")
                 return self._send(200, json.dumps(api.announce_now()))
             if self.path == "/api/settings":
                 n = int(self.headers.get("Content-Length", "0") or 0)
                 try:
                     data = json.loads(self.rfile.read(min(n, 20000)) or b"{}")
+                    if role != "admin" and set(data) - {"enabled"}:
+                        return self._send(403, json.dumps({"error": "your login can only switch it on or off"}))
+                    if "enabled" in data:
+                        note(f"web: switched {'ON' if data['enabled'] else 'OFF'} by {name}")
+                    elif data:
+                        note(f"web: settings changed by {name}: {', '.join(sorted(data))[:120]}")
                     return self._send(200, json.dumps(api.update(data)))
                 except Exception as e:
                     return self._send(400, json.dumps({"error": str(e)[:200]}))
@@ -228,6 +274,13 @@ class EngineApi:
     def totp_secret(self) -> str | None:
         from ..config import secret
         return secret(self.engine.cfg.web, "totp", required=False) or None
+
+    def access(self):
+        w = self.engine.cfg.web
+        if not (w.access_team_domain and w.access_aud and w.access_users):
+            return None
+        from .access import AccessVerifier
+        return AccessVerifier(w.access_team_domain, w.access_aud, dict(w.access_users))
 
     def basic_auth(self) -> bool:
         return bool(self.engine.cfg.web.basic_auth)

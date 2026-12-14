@@ -40,6 +40,11 @@ password_env = "IRISRF_WEB_PASSWORD"
 password_file = "/run/secrets/web_password"
 # basic_auth = false                    # HTTP Basic auth for scripts (direct connections only, never with TOTP)
 # totp_file = "/run/secrets/web_totp"   # authenticator code at sign-in: make it with `irisrf totp secrets/web_totp`
+# Single sign-on through Cloudflare Access (tunnel only; see SECURITY.md). Needs the "access" extra (in the image).
+# access_team_domain = "yourteam.cloudflareaccess.com"
+# access_aud = "the Access application's AUD tag"
+# [web.access_users]                     # email = "admin" (everything) or "operator" (on/off switch only)
+# "you@example.com" = "admin"
 
 [wake]
 model = "/models/hey_iris.onnx"       # your openWakeWord model (docs/WAKEWORD.md); "" = transcript-only wake

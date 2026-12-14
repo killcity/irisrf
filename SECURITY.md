@@ -32,6 +32,13 @@ repository) rather than in a public issue. We will reply as soon as we can.
   (WireGuard, Tailscale) or a tunnel with TLS (Cloudflare Tunnel) **and** an access layer in front of it
   (Cloudflare Access, with only your operators' accounts allowed), plus TOTP. The page can transmit (self-introduction)
   and switch the assistant off: give access only to people you trust as control operators.
+- **Single sign-on through Cloudflare Access** (`[web] access_team_domain`, `access_aud`, `access_users`): every request
+  that came through the tunnel must carry Access's signed token (`Cf-Access-Jwt-Assertion`). IrisRF checks its RS256
+  signature against your team's published keys, the application's AUD tag, the issuer and the expiry, then looks the
+  email up in `access_users`. No valid token, or an email not on the list: nothing, not even the sign-in page (the
+  password is not a way in through the tunnel). Roles: `admin` (everything) and `operator` (sees the page, may only
+  switch the assistant on and off). Changes are logged with who made them. On the LAN the sign-in page still works.
+  Keep the Access policy and `access_users` in step: both must allow a person.
 - Set a strong password (`password_env` / `password_file`). You can bind it to one interface with `[web] bind`, or
   switch it off (`enabled = false`).
 - The page shows questions people asked on the air and callsigns heard: treat it as private.

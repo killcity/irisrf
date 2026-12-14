@@ -125,7 +125,10 @@ const $=id=>document.getElementById(id);let S=null,editing=0,lastQa="";
 const fmt={announce_quiet_min:v=>v+" min",tx_gain:v=>"×"+(+v).toFixed(1),threshold:v=>(+v).toFixed(2)+(v<=0.25?" (sensitive; the transcript double-checks)":v>=0.7?" (strict)":""),
  context_s:v=>v==0?"nothing (each question stands alone)":(v/60)+" min",rate_max:v=>v,max_reply_s:v=>v+" s"};
 function esc(s){return (s||"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
+const ADMIN_TABS=["sounds","announce","settings"];
 function render(){if(!S)return;const on=S.settings.enabled;
+ const op=!!(S.you&&S.you.role==="operator");document.querySelectorAll(".tabs button").forEach(b=>{if(ADMIN_TABS.includes(b.dataset.t))b.hidden=op});
+ if(op&&ADMIN_TABS.includes((location.hash||"").slice(1)))location.hash="live";
  for(const [c,v] of [["nm",S.name],["wp",S.wake_phrase],["cs",S.callsign]])document.querySelectorAll("."+c).forEach(e=>{if(e.textContent!==v)e.textContent=v});
  const live=on&&!S.off_switch&&S.on_air_now;$("status").className="pill "+(S.on_air?"air":live?"on":"off");
  $("statustext").textContent=S.on_air?"Transmitting":S.off_switch?"Off: the off switch is on":!on?"Off: not answering":!S.on_air_now?"Outside the on-air hours":"Listening for “"+S.wake_phrase+"”";

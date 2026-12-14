@@ -178,3 +178,108 @@ def test_page_has_no_assistant_specific_text():
     from irisrf.web.page import PAGE
     for word in ("Grok", "grok"):
         assert word not in PAGE
+
+
+# ---- single sign-on through Cloudflare Access --------------------------------------------------------------------
+
+TEAM, AUD = "team.cloudflareaccess.com", "aud-tag-123"
+
+
+def _b64u(b: bytes) -> str:
+    return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
+
+
+@pytest.fixture(scope="module")
+def cf_keys():
+    rsa = pytest.importorskip("cryptography.hazmat.primitives.asymmetric.rsa")
+    good, other = (rsa.generate_private_key(public_exponent=65537, key_size=2048) for _ in range(2))
+    n = good.public_key().public_numbers()
+    jwks = {"keys": [{"kty": "RSA", "kid": "k1", "alg": "RS256",
+                      "n": _b64u(n.n.to_bytes((n.n.bit_length() + 7) // 8, "big")), "e": _b64u(n.e.to_bytes(3, "big"))}]}
+    return good, other, jwks
+
+
+def cf_token(key, email="op@example.com", aud=AUD, iss="https://" + TEAM, exp=None, kid="k1", alg="RS256"):
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import padding
+    h = _b64u(json.dumps({"alg": alg, "kid": kid}).encode())
+    p = _b64u(json.dumps({"aud": [aud], "iss": iss, "email": email, "exp": exp or time.time() + 300,
+                          "iat": time.time()}).encode())
+    sig = key.sign(f"{h}.{p}".encode(), padding.PKCS1v15(), hashes.SHA256())
+    return f"{h}.{p}.{_b64u(sig)}"
+
+
+def make_verifier(jwks, users=None):
+    from irisrf.web.access import AccessVerifier
+    return AccessVerifier(TEAM, AUD, users or {"boss@example.com": "admin", "op@example.com": "operator"},
+                          fetch=lambda url: jwks)
+
+
+def test_access_verifier_accepts_only_good_tokens(cf_keys):
+    good, other, jwks = cf_keys
+    v = make_verifier(jwks)
+    assert v.verify(cf_token(good)) == "op@example.com"
+    assert v.verify(cf_token(other)) is None                       # signed by someone else
+    assert v.verify(cf_token(good, aud="another-app")) is None
+    assert v.verify(cf_token(good, iss="https://evil.cloudflareaccess.com")) is None
+    assert v.verify(cf_token(good, exp=time.time() - 600)) is None  # expired
+    assert v.verify(cf_token(good, kid="nope")) is None
+    h, p, s = cf_token(good).split(".")
+    assert v.verify(f"{_b64u(json.dumps({'alg': 'none', 'kid': 'k1'}).encode())}.{p}.") is None
+    tampered = _b64u(json.dumps({"aud": [AUD], "iss": "https://" + TEAM, "email": "boss@example.com",
+                                 "exp": time.time() + 300}).encode())
+    assert v.verify(f"{h}.{tampered}.{s}") is None                 # someone else's email, same signature
+    assert v.verify("") is None and v.verify("garbage") is None
+    assert v.role("OP@example.com") == "operator" and v.role("stranger@example.com") is None
+    with pytest.raises(ValueError):
+        make_verifier(jwks, {"x@example.com": "root"})
+
+
+class SsoApi(TotpApi):
+    def __init__(self, src, verifier):
+        super().__init__(src)
+        self._v = verifier
+
+    def access(self):
+        return self._v
+
+
+def test_tunnel_requests_sign_in_through_access_with_roles(server, cf_keys):
+    good, other, jwks = cf_keys
+    url = server(SsoApi(DemoSource(), make_verifier(jwks)))
+    cf = {"Cf-Connecting-IP": "203.0.113.7", "X-Forwarded-Proto": "https"}
+
+    # no token, a forged token, or a valid token for someone not on the list: nothing
+    for h in ({}, {"Cf-Access-Jwt-Assertion": cf_token(other)},
+              {"Cf-Access-Jwt-Assertion": cf_token(good, email="stranger@example.com")}):
+        assert raw(url + "/api/state", headers={**cf, **h})[0] == 403
+        assert raw(url + "/", headers={**cf, **h})[0] == 403
+    # the sign-in page and its password are not a way in through the tunnel
+    assert raw(url + "/login", headers=cf)[0] == 303
+    assert sign_in(url, code="000000", headers={**cf, "Sec-Fetch-Site": "same-origin"})[0] == 403
+
+    admin = {**cf, "Cf-Access-Jwt-Assertion": cf_token(good, email="boss@example.com"), "Sec-Fetch-Site": "same-origin"}
+    st, _, body = raw(url + "/api/state", headers=admin)
+    assert st == 200 and json.loads(body)["you"] == {"name": "boss@example.com", "role": "admin"}
+    assert raw(url + "/", headers=admin)[0] == 200
+    assert raw(url + "/api/settings", json.dumps({"rate_max": 9}).encode(), admin)[0] == 200
+
+    op = {**cf, "Cf-Access-Jwt-Assertion": cf_token(good), "Sec-Fetch-Site": "same-origin"}
+    st, _, body = raw(url + "/api/state", headers=op)
+    assert st == 200 and json.loads(body)["you"]["role"] == "operator"
+    assert raw(url + "/api/settings", json.dumps({"enabled": False}).encode(), op)[0] == 200    # the off switch
+    assert raw(url + "/api/settings", json.dumps({"rate_max": 1}).encode(), op)[0] == 403
+    assert raw(url + "/api/settings", json.dumps({"enabled": True, "voice": "x"}).encode(), op)[0] == 403
+    assert raw(url + "/api/announce_now", b"", op)[0] == 403
+    assert raw(url + "/logout", headers=op)[2] == b"" and \
+        raw(url + "/logout", headers=op)[1]["Location"] == "/cdn-cgi/access/logout"
+
+
+def test_lan_still_uses_the_sign_in_page_when_access_is_on(server, cf_keys, monkeypatch):
+    monkeypatch.setattr(web.time, "sleep", lambda s: None)
+    good, _, jwks = cf_keys
+    url = server(SsoApi(DemoSource(), make_verifier(jwks)))
+    # a token sent straight to the LAN port is ignored: there the password and code are the way in
+    assert raw(url + "/api/state", headers={"Cf-Access-Jwt-Assertion": cf_token(good)})[0] == 401
+    st, h, _ = raw(url + "/login")
+    assert st == 200
