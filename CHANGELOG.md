@@ -5,6 +5,8 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.7] - 2026-12-14
+
 ### Fixed
 - Signing in from a browser was refused as a "cross-site request" (the page asked for no referrer, so browsers sent
   `Origin: null`): same-site checks now use `Sec-Fetch-Site`, and the referrer policy is `same-origin`.
