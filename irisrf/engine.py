@@ -390,7 +390,7 @@ class Engine:
             rec["result"] = "outside hours"
             self.log("outside the on-air hours: not answering")
             return
-        if len(x) - int(t * sr) < (0.5 if not follow else 1.5) * sr:
+        if len(x) - int(t * sr) < (0.5 if not follow else self.cfg.limits.follow_min_s) * sr:
             rec["result"] = "too short"
             self.log("too short")
             return

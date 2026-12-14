@@ -5,6 +5,11 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- Follow-ups shorter than `[limits] follow_min_s` (2 s) are skipped instead of sent to the AI. The repeater's courtesy
+  beep after every answer came back as a 1.5 s "follow-up"; the AI never replies to a beep, so it held the next real
+  follow-up up for 8-9 s.
+
 ## [0.1.2] - 2026-12-14
 
 ### Fixed

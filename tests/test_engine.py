@@ -222,6 +222,15 @@ def test_name_without_hey_in_conversation_is_a_follow_up(make, tmp_path):
     assert last_rec(eng)["result"] != "false trigger" and eng.conv["history"] == []   # the goodbye ends it
 
 
+def test_courtesy_beep_after_an_answer_is_not_sent_to_the_ai(make, tmp_path):
+    be = FakeBackend()
+    eng = make(backend=be, wake=FakeWake(hit=False))
+    eng.conv.update(until=time.time() + 30, played=time.time() - 10)   # in a conversation
+    key, p = transmission(tmp_path, secs=1.6, offset=-3)              # the repeater's beep, heard back
+    eng.handle([p], key)
+    assert last_rec(eng)["result"] == "too short" and not be.asked
+
+
 def test_transcript_rescue_answers_once(make, tmp_path):
     be = FakeBackend()
     eng = make(backend=be, wake=FakeWake(hit=False))

@@ -66,6 +66,7 @@ max_reply_s = 45
 rate_max = 15                          # answers per rate_window_s (15 per 10 minutes: rarely reached)
 rate_window_s = 600
 rate_gap_s = 15
+follow_min_s = 2.0                     # follow-ups shorter than this are a courtesy beep or kerchunk: skipped
 context_s = 300                        # follow-up questions within 5 minutes share context
 follow_s = 0                           # conversation mode (no wake word for N s after an answer); 0 = off
 tx_gain = 1.6

@@ -105,6 +105,7 @@ class Limits:
     rate_max: int = 15                 # answers per rate_window_s
     rate_window_s: float = 600.0
     rate_gap_s: float = 15.0           # least seconds between two answers
+    follow_min_s: float = 2.0          # shorter follow-ups are skipped: a courtesy beep or kerchunk, never a question
     context_s: float = 300.0           # questions this close together share their context
     follow_s: float = 0.0              # conversation mode: seconds after an answer when no wake word is needed
     tx_gain: float = 1.6
