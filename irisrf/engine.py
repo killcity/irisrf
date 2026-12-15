@@ -79,6 +79,18 @@ class Engine:
                 mel, emb = ensure_feature_models(cfg.data("models"), log=self.log)
             wake = WakeDetector(w.all_models(), w.threshold, w.window_s, w.ncpu, mel, emb, thresholds=w.thresholds)
         self.wake = wake
+        self.stream = None
+        if wake is not None and getattr(wake, "model_paths", None) and cfg.wake.stream:
+            from .wake import WakeDetector
+            from .wake_stream import LEAD_S, WakeStream
+
+            def stream_model():   # its own model: the end-of-transmission scans keep theirs
+                d = WakeDetector(wake.model_paths, wake.base_threshold, wake.window_s, 1, wake.melspec_model,
+                                 wake.embedding_model)
+                d._load()
+                return d._model
+            self.stream = WakeStream(cfg.node.archive_dir, stream_model, wake.score, lambda: wake.threshold,
+                                     skip_s=wake.window_s - LEAD_S, merge_gap=cfg.node.merge_gap_s, log=self.log)
         names = cfg.assistant.all_aliases()
         self.called = safety.called_regex(names)
         self.bye, self.sleep = safety.bye_regex(names), safety.sleep_regex(names)
@@ -302,6 +314,12 @@ class Engine:
             return
         tw = time.time()
         t, score = self.wake.find(x, sr) if self.wake is not None else (None, 0.0)
+        if t is None and self.stream is not None and dur > 2 * self.wake.window_s:
+            t2, s2 = self.stream.result(key, dur)        # the middle, scanned while it was being received
+            score = max(score, s2)
+            if t2 is not None and t2 <= dur:
+                t = t2
+                self.log(f"wake word in the middle of a long transmission (score {s2:.2f}) at {t:.1f}s of {dur:.1f}s")
         rec.update(wake_score=round(float(score), 3), wake=t is not None, t_wake=round(time.time() - tw, 2))
         if self.settings.get("wake_capture") and (t is not None or score >= self.cfg.capture.wake_near):
             self._wcap[key] = (x, sr, t, float(score))   # labelled and saved by record() once the outcome is known
@@ -815,6 +833,8 @@ class Engine:
             with open(state) as f:
                 done = set(f.read().split())
         self.backend.keep_ready()
+        if self.stream is not None:
+            self.stream.start()
         wake = ", ".join(os.path.basename(m) for m in cfg.wake.all_models()) if self.wake else "none (transcript only)"
         self.log(f"IrisRF listening on node {cfg.node.number}, backend {self.backend.name}, wake model {wake}, "
                  f"threshold {self.settings['threshold']}")

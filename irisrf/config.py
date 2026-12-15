@@ -80,7 +80,8 @@ class Wake:
     models: list[str] = field(default_factory=list)
     thresholds: list[float] = field(default_factory=list)
     phrases: list[str] = field(default_factory=list)
-    window_s: float = 12.0             # first and last window_s of a long transmission are checked
+    window_s: float = 12.0             # first and last window_s of a long transmission are checked at its end...
+    stream: bool = True                # ...and the middle while it's being received (one CPU core while people talk)
     ncpu: int = 2
     melspec_model: str = ""            # default: fetched once into <data_dir>/models (checksum-pinned)
     embedding_model: str = ""

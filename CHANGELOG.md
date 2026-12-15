@@ -5,6 +5,16 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.20] - 2026-12-14
+
+### Fixed
+- A wake word in the middle of a long transmission is heard: the end-of-transmission scan covers only the first and
+  last `window_s` (a full scan on a Pi takes about as long as the audio), so the middle is now scanned while it's
+  being received (`wake.stream`, one CPU core while people talk; nothing for short transmissions).
+- A transmission could be taken as finished during a short break between keyups, when the recording's last write
+  came before the logged unkey; the keyups after it were then dropped. It now also waits for the key log's unkey
+  time, and keyups that continue a transmission already handled are handled as their own.
+
 ## [0.1.19] - 2026-12-14
 
 ### Fixed

@@ -108,7 +108,9 @@ def test_archive_merges_close_receptions(tmp_path):
         _rx(d, k)
     got = archive.received(d, set())
     assert [g[1] for g in got] == [["2026010112000000", "2026010112000250"], ["2026010112001000"]]
-    assert archive.received(d, {"2026010112000000"})[0][0] == "2026010112001000"
+    assert archive.received(d, {"2026010112000000", "2026010112000250"})[0][0] == "2026010112001000"
+    # handled as [000000] alone, then it went on (12-14 19:38): the rest comes as its own transmission
+    assert [g[1] for g in archive.received(d, {"2026010112000000"})][0] == ["2026010112000250"]
 
 
 def test_archive_waits_for_open_or_fresh(tmp_path):
@@ -121,6 +123,18 @@ def test_archive_waits_for_open_or_fresh(tmp_path):
         f.write("2026010112000000,RXKEY,RPT\n2026010112000200,RXUNKEY,RPT\n")
     _rx(d, "2026010112000000", age=0.1)
     assert archive.received(d, set()) == []      # file still fresh: may be continued
+
+
+def test_archive_waits_for_the_logged_unkey_not_only_the_file(tmp_path):
+    d = str(tmp_path)
+    t = time.time() - 0.3                         # unkeyed 0.3 s ago, but its file was last written 2 s ago
+    k = time.strftime("%Y%m%d%H%M%S", time.gmtime(t - 10)) + "00"
+    end = time.strftime("%Y%m%d%H%M%S", time.gmtime(t)) + f"{int(t * 100) % 100:02d}"
+    with open(os.path.join(d, k[:8] + ".txt"), "w") as f:
+        f.write(f"{k},RXKEY,RPT\n{end},RXUNKEY,RPT\n")
+    _rx(d, k, age=2.0)
+    assert archive.received(d, set()) == []      # another keyup may still come
+    assert archive.received(d, set(), now=time.time() + 1.0)[0][0] == k
 
 
 def test_archive_cleanup(tmp_path):

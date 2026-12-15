@@ -330,3 +330,17 @@ def test_bare_name_waits_only_a_few_seconds(make, tmp_path):
     key2, p2 = transmission(tmp_path, secs=3.0, offset=-4.0)  # 14.6 s after the name: someone else talking
     eng.handle([p2], key2)
     assert last_rec(eng)["result"] != "answered" and not be.asked
+
+
+def test_wake_word_in_the_middle_comes_from_the_scan_while_receiving(make, tmp_path):
+    be = FakeBackend()
+    eng = make(backend=be, wake=FakeWake(hit=False))
+    eng.wake.window_s = 12.0
+
+    class Stream:
+        def result(self, key, dur, wait_s=8.0):
+            return 40.0, 0.6
+    eng.stream = Stream()
+    key, p = transmission(tmp_path, secs=60.0, offset=-62.0)
+    eng.handle([p], key)
+    assert last_rec(eng)["result"] == "answered" and last_rec(eng)["wake"]

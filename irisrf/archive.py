@@ -56,11 +56,16 @@ def received(archive_dir: str, done: set[str], merge_gap: float = 0.8,
         if last and open_key is not None and key_time(open_key) - key_time(g[-1][1]) <= merge_gap:
             continue          # still going: a reception is open right after it
         lastp = os.path.join(archive_dir, g[-1][0] + ".wav")
-        if last and (not os.path.exists(lastp) or now - os.path.getmtime(lastp) < merge_gap):
-            continue          # may still be continued
+        # may still be continued: judged by the key log's own unkey time, not only the file's (the file's last
+        # write can come a second before the unkey: 12-14 19:38 was cut there and its next keyup came 0.12 s later)
+        if last and (not os.path.exists(lastp) or now - os.path.getmtime(lastp) < merge_gap
+                     or now - key_time(g[-1][1]) < merge_gap):
+            continue
         keys = [k for k, _ in g]
         if keys[0] in done:
-            continue
+            keys = [k for k in keys if k not in done]   # it went on after it was handled: the rest on its own
+            if not keys:
+                continue
         paths = [os.path.join(archive_dir, k + ".wav") for k in keys]
         if all(os.path.exists(p) for p in paths):
             out.append((keys[0], keys, paths))
