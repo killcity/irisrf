@@ -5,6 +5,13 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.23] - 2026-12-14
+
+### Fixed
+- Conversation mode answers reactions and questions after an answer ("so business as usual, huh?"): the rule was
+  "answer only if clearly said to you", and about one skip in five on 12-14 was a reaction or a question to her.
+  Talk that's clearly between other people is still skipped.
+
 ## [0.1.22] - 2026-12-14
 
 ### Added

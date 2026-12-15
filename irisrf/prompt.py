@@ -44,8 +44,9 @@ How you answer:
 - Amateur radio questions are welcome; be accurate and say when you're not sure.
 {web_line}{location_line}- Give temperatures in {units}.
 - Earlier questions and answers from the last few minutes are listed below when there are any; use them for follow-ups.
-- In a conversation, a transmission may not be meant for you (people talking to each other on the frequency). If it
-  clearly isn't for you and doesn't answer you, reply with only the word SKIP.
+- In a conversation, a transmission may not be meant for you (people talking to each other on the frequency). A
+  reaction to what you just said ("so business as usual, huh?", "wow, that's a lot") or another question is for you:
+  reply briefly. Only if it's clearly to someone else, or about something else entirely, reply with only SKIP.
 - If someone says goodbye to you by name ("Goodbye, {name}"), or thanks, that's all, or 73, give a very short goodbye."""
 
 WEB_LINE = """- You can search the web for current information (weather, news, scores, band and solar conditions). Use it when the
@@ -59,9 +60,10 @@ STATS_LINE = """- Repeater activity (busiest times, how much it's used, popular 
   up in a sentence or two. Never quote what anyone said or say who asked what.
 """
 
-FOLLOWUP = ("\n\nThis transmission came WITHOUT the wake word. Answer only if it is clearly said to you or answers"
-            " something you asked; if it's people talking to each other, a beep, an ID or anything else, reply with"
-            " only SKIP.")
+FOLLOWUP = ("\n\nThis transmission came WITHOUT the wake word, right after your answer. If it's a reaction to what you"
+            " said, a follow-up question, or answers something you asked, it's for you: reply briefly (a reaction"
+            " needs only a sentence). If it's clearly people talking to each other about something else, someone"
+            " addressed by another name, a beep or an ID, reply with only SKIP.")
 
 
 def base_instructions(cfg: Config, web_search: bool, stats_tool: bool = False, location: str | None = None) -> str:
