@@ -133,6 +133,13 @@ class RealtimeBackend(Backend):
         names: dict[str, str] = {}     # call_id / item_id -> function name
         tools: list[str] = []          # the function tools it called (usage meter)
         silent = False                 # nothing came back at all
+        answering = False              # on_answering called (once)
+
+        def is_answering() -> None:
+            nonlocal answering
+            if not answering and ctx.on_answering:
+                answering = True
+                run_later(ctx.on_answering)
         usage: dict = {}               # token counts, summed over the responses (when the provider sends them)
         try:
             if ctx.instructions != self.base_instructions:
@@ -174,6 +181,9 @@ class RealtimeBackend(Backend):
                     audio.append(np.frombuffer(base64.b64decode(e["delta"]), np.int16))
                 elif t in ("response.output_audio_transcript.delta", "response.audio_transcript.delta"):
                     text.append(e.get("delta", ""))
+                    so_far = "".join(text).strip().upper()
+                    if so_far and not "SKIP".startswith(so_far[:4]):
+                        is_answering()    # words, not SKIP: it's answering this one
                 elif t == "conversation.item.input_audio_transcription.completed":
                     heard = e.get("transcript", "") or ""
                     if ctx.on_heard and (ctx.followup or ctx.called(heard)):
@@ -182,6 +192,8 @@ class RealtimeBackend(Backend):
                         break  # no words in it (a beep, an ID, noise): nothing to answer, and it may never reply
                 elif t in ("response.output_item.added", "response.output_item.done"):
                     item = e.get("item") or {}
+                    if t == "response.output_item.added" and item.get("type") not in (None, "message"):
+                        is_answering()    # a web search or a tool: it's working on an answer
                     if item.get("type") == "function_call":
                         names[item.get("call_id", "")] = names[item.get("id", "")] = item.get("name", "")
                 elif t == "response.function_call_arguments.done":

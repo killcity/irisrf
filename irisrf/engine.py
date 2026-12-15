@@ -29,7 +29,19 @@ import numpy as np
 
 from . import archive, prompt, safety, sounds
 from .ami import Ami
-from .audio import RATE, cut_at_pause, is_cw_id, louder, morse, read_wav, resample, spell_out, wav_bytes, write_wav
+from .audio import (
+    RATE,
+    cut_at_pause,
+    is_beep,
+    is_cw_id,
+    louder,
+    morse,
+    read_wav,
+    resample,
+    spell_out,
+    wav_bytes,
+    write_wav,
+)
 from .backends import AskContext, Backend, make_backend, make_transcriber
 from .config import Config, secret
 from .tracker import Tracker, Verifier
@@ -473,7 +485,8 @@ class Engine:
             rec["result"] = "outside hours"
             self.log("outside the on-air hours: not answering")
             return
-        if len(x) - int(t * sr) < (0.5 if not follow else self.cfg.limits.follow_min_s) * sr:
+        if (len(x) - int(t * sr) < (0.5 if not follow else self.cfg.limits.follow_min_s) * sr
+                or (follow and is_beep(x, sr))):   # 12-14 21:04: a 1.98 s reply was dropped by a 2 s length rule
             rec["result"] = "too short"
             self.log("too short")
             return
@@ -485,6 +498,8 @@ class Engine:
             instructions=prompt.with_context(self.instructions(), conv["history"], follow),
             followup=follow, on_slow=None if follow else self.say_checking,
             on_heard=None if follow else (lambda: self.chirp(key)),
+            # a follow-up gets the chirp and the bleeps once the reply is known to be for it (not SKIP)
+            on_answering=(lambda: self.chirp(key)) if follow else None,
             called=lambda s: bool(self.called.search(s or "")), slow_s=self.cfg.limits.slow_s,
             accept_text=lambda s: not (safety.SKIP.fullmatch(s) or safety.answer_refused(s)), log=self.log)
         t0 = time.time()

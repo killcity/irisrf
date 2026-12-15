@@ -5,6 +5,17 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.27] - 2026-12-14
+
+### Added
+- Follow-ups get the chirp and the "computing" bleeps too, once the reply is known to be for the assistant (it
+  starts with words, not SKIP, or a search or tool starts): about 1 to 1.5 s in, a couple of seconds before the
+  answer. A follow-up it skips stays silent.
+
+### Fixed
+- Short spoken follow-ups ("why's that?") were dropped: anything under 2 s was taken for the repeater's courtesy
+  beep. The beep is now told by its tone (one steady frequency), and follow-ups down to 0.6 s are answered.
+
 ## [0.1.26] - 2026-12-14
 
 ### Fixed

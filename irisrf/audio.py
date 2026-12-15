@@ -119,6 +119,21 @@ def spell_out(callsign: str) -> str:
     return " stroke ".join(p for p in parts if p) + "."
 
 
+def is_beep(x: np.ndarray, sr: int, max_s: float = 2.5) -> bool:
+    """A short transmission that's one steady tone (the repeater's courtesy beep heard back), not speech: a third or
+    more of its energy within 15 Hz of one frequency. Speech spreads out (12-14 21:04: the beep 0.30, a 2 s reply 0.09)."""
+    n = len(x)
+    if n == 0 or n > max_s * sr:
+        return False
+    y = x.astype(float)
+    f = np.abs(np.fft.rfft(y * np.hanning(n)))
+    fr = np.fft.rfftfreq(n, 1 / sr)
+    if f.sum() <= 0:
+        return True
+    pk = fr[int(f.argmax())]
+    return float(f[(fr > pk - 15) & (fr < pk + 15)].sum() / f.sum()) >= 0.2
+
+
 def is_cw_id(x: np.ndarray, sr: int) -> bool:
     """True when a transmission is a repeater's Morse ID: one steady tone, keyed on and off, nothing else.
 

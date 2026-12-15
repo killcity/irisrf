@@ -294,3 +294,19 @@ def test_realtime_no_reply_to_a_real_question_is_asked_again(realtime_server, mo
     conns.clear()
     assert b.ask(tone(1.0), ctx()).heard == "" and len(conns) == 1    # a 1 s kerchunk: not asked again
     b.close()
+
+
+def test_follow_up_chirps_only_once_it_is_answering(realtime_server):
+    """A follow-up gets the chirp and bleeps when the reply starts with words, never for a SKIP."""
+    srv = realtime_server(transcript="so business as usual huh", answer="Pretty much, yeah.")
+    b = XaiRealtime(srv.url, "k", "ara", FakeSpeaker())
+    answering = threading.Event()
+    ans = b.ask(tone(2.0), AskContext(instructions="i", followup=True, on_answering=answering.set))
+    assert ans.text == "Pretty much, yeah." and answering.wait(2)
+    srv2 = realtime_server(transcript="hey Dana how's it going", answer="SKIP")
+    b2 = XaiRealtime(srv2.url, "k", "ara", FakeSpeaker())
+    quiet = threading.Event()
+    assert b2.ask(tone(2.0), AskContext(instructions="i", followup=True, on_answering=quiet.set)).text == "SKIP"
+    assert not quiet.wait(0.5)
+    b.close()
+    b2.close()

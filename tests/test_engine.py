@@ -370,3 +370,26 @@ def test_an_empty_clip_left_by_a_power_cut_is_made_again(make):
     open(eng._play("ack_chirp.wav"), "wb").close()
     eng.write_sounds()
     assert os.path.getsize(eng._play("ack_chirp.wav")) > 44
+
+
+def test_short_spoken_follow_up_is_answered_but_the_courtesy_beep_is_not(make, tmp_path):
+    """12-14 21:04: a 1.98 s reply ("why's that?") was dropped by a 2 s length rule meant for the repeater's beep."""
+    from irisrf.audio import is_beep
+    rng = np.random.default_rng(1)
+    t = np.arange(int(1.6 * 8000)) / 8000
+    beep = (np.sin(2 * np.pi * 855 * t) * 6000).astype(np.int16)
+    voice = (sum(np.sin(2 * np.pi * f * np.arange(16000) / 8000) for f in (180, 360, 720, 1100, 1900))
+             * 1500 + rng.normal(0, 900, 16000)).astype(np.int16)
+    assert is_beep(beep, 8000) and not is_beep(voice, 8000)
+    be = FakeBackend()
+    eng = make(backend=be, wake=FakeWake(hit=False))
+    now = time.time()
+    eng.conv.update(until=now + 20, played=now - 10)
+    os.makedirs(tmp_path / "rx", exist_ok=True)
+    for x, want in ((beep, "too short"), (voice, "answered")):
+        key = now_key(-3.0 if want == "answered" else -5.0)
+        p = str(tmp_path / "rx" / f"{key}.wav")
+        write_wav(p, x)
+        eng.answered.clear()
+        eng.handle([p], key)
+        assert last_rec(eng)["result"] == want

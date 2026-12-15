@@ -45,6 +45,8 @@ class AskContext:
     # called with no arguments, on a worker thread:
     on_slow: Callable[[], None] | None = None     # answer not ready after slow_s and its name was heard
     on_heard: Callable[[], None] | None = None    # its name was heard (or a follow-up): play the chirp now
+    # a follow-up turned out to be for it: its reply began with words (not SKIP) or it started a search or tool
+    on_answering: Callable[[], None] | None = None
     called: Callable[[str], bool] = lambda text: True   # does a transcript contain the assistant's name?
     slow_s: float = 2.5
     # pipeline only: return False to skip text-to-speech for an answer that won't be transmitted anyway
