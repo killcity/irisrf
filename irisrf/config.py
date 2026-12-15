@@ -131,6 +131,7 @@ class Limits:
 class Ack:
     enabled: bool = True
     sound: str = "chirp"
+    thinking: bool = True              # "computing" bleeps while the answer is being made (else silence)
 
 
 @dataclass

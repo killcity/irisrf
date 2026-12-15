@@ -345,3 +345,22 @@ def test_location_from_the_settings_changes_the_instructions(make, tmp_path):  #
     assert "The station is in" not in eng.instructions()
     with pytest.raises(ValueError):
         eng.update_settings({"location": "x" * 81})
+
+
+def test_thinking_bleeps_rotate_while_the_answer_is_made(make, tmp_path):  # noqa: F811
+    from irisrf import sounds
+    a, b = sounds.thinking(0), sounds.thinking(1)
+    assert len(a) == 8000 and a.dtype == np.int16 and not np.array_equal(a, b)
+    assert np.array_equal(a, sounds.thinking(0)) and 0.3 < np.abs(a).max() / 32767 <= 0.36   # quieter than chirps
+    eng = make()
+    assert all(os.path.exists(eng._play(f"thinking{i}.wav")) for i in range(sounds.THINKING_VARIANTS))
+    eng.settings["thinking"] = True
+    eng.cfg.limits.hold_max_s = 0.5
+    eng._hold.update(active=True, end=0.0)
+    eng._keeper()
+    assert eng.ami.played[:2] == ["thinking0", "thinking1"]
+    eng.ami.played.clear()
+    eng.update_settings({"thinking": False})
+    eng._hold.update(active=True, end=0.0)
+    eng._keeper()
+    assert eng.ami.played[0] == "hold"

@@ -133,3 +133,24 @@ def make(sound_id: str, peak: float = 0.7) -> np.ndarray:
 
 def ids() -> list[str]:
     return [s[0] for s in SOUNDS]
+
+
+THINKING_VARIANTS = 6
+
+
+def thinking(variant: int, secs: float = 1.0, peak: float = 0.35) -> np.ndarray:
+    """"Computing" bleeps for while the answer is being made: short soft tones at random pitches, like an old
+    computer's front panel. Each variant is different but always the same (seeded), so they can rotate."""
+    rng = np.random.default_rng(1000 + variant)
+    out, n = [], int(secs * SR)
+    scale = [523.3, 587.3, 659.3, 784.0, 880.0, 1046.5, 1174.7, 1318.5, 1568.0]   # C major pentatonic-ish
+    while sum(len(x) for x in out) < n:
+        f = scale[rng.integers(len(scale))]
+        d = rng.choice([0.045, 0.06, 0.08, 0.11])
+        t = _t(d)
+        tone = (np.sin(2 * np.pi * f * t) + 0.25 * np.sign(np.sin(2 * np.pi * f * t))) * _env(len(t), 0.004, 0.015)
+        out += [tone, _gap(rng.choice([0.02, 0.035, 0.05, 0.09]))]
+    y = np.concatenate(out)[:n]
+    y[-int(0.02 * SR):] *= np.linspace(1, 0, int(0.02 * SR))
+    y = y / (np.abs(y).max() + 1e-9) * peak
+    return (y * 32767).astype(np.int16)

@@ -49,7 +49,7 @@ TOPICS = [("Weather", r"weather|temperature|rain|snow|forecast|wind|storm|cold|w
 SETTING_LIMITS = {"tx_gain": (1.0, 2.5), "threshold": (0.05, 0.95), "context_s": (0, 900), "follow_s": (0, 60),
                   "rate_max": (1, 20), "max_reply_s": (10, 60), "announce_every_min": (15, 720),
                   "announce_quiet_min": (3, 60)}
-BOOL_SETTINGS = ("enabled", "ack", "announce", "demo_capture", "wake_capture")
+BOOL_SETTINGS = ("enabled", "ack", "thinking", "announce", "demo_capture", "wake_capture")
 HHMM = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 CALLSIGN = re.compile(r"[A-Z0-9]{1,3}\d[A-Z0-9]{0,4}[A-Z](/[A-Z0-9]{1,4})?")
 KEY_SETTINGS = {"xai_mgmt_key": "xai", "openai_admin_key": "openai", "anthropic_admin_key": "anthropic"}
@@ -121,7 +121,7 @@ class Engine:
                          "location": cfg.station.location,
                          "tx_gain": lim.tx_gain, "threshold": cfg.wake.threshold, "context_s": lim.context_s,
                          "follow_s": lim.follow_s, "rate_max": lim.rate_max, "max_reply_s": lim.max_reply_s,
-                         "ack": cfg.ack.enabled, "ack_sound": cfg.ack.sound,
+                         "ack": cfg.ack.enabled, "ack_sound": cfg.ack.sound, "thinking": cfg.ack.thinking,
                          "announce": cfg.announce.enabled, "announce_every_min": cfg.announce.every_min,
                          "announce_quiet_min": cfg.announce.quiet_min, "announce_greeting": cfg.announce.greeting,
                          "announce_role": cfg.assistant.role,
@@ -185,6 +185,10 @@ class Engine:
                 write_wav(p, sounds.make(sid))
         if not os.path.exists(self._play("hold.wav")):
             write_wav(self._play("hold.wav"), np.zeros(int(HOLD_S * RATE), np.int16))
+        for i in range(sounds.THINKING_VARIANTS):
+            p = self._play(f"thinking{i}.wav")
+            if not os.path.exists(p):
+                write_wav(p, sounds.thinking(i, HOLD_S))
         if not os.path.exists(self._play("silence.wav")):   # for rpt.conf idrecording when IDing by voice
             write_wav(self._play("silence.wav"), np.zeros(int(0.05 * RATE), np.int16))
 
@@ -221,11 +225,14 @@ class Engine:
     def _keeper(self) -> None:
         """While the answer is being made, keep one silent clip queued so the node never unkeys between the chirp
         and the answer (each queued clip starts telemwait after the one before)."""
-        t0 = time.time()
+        t0, n = time.time(), 0
         while self._hold["active"] and time.time() - t0 < self.cfg.limits.hold_max_s:
             if self._hold["end"] - time.time() < 0.6:
                 try:
-                    self._queue("hold", HOLD_S)
+                    # "computing" bleeps (rotating variants) so people hear it's working on it, or silence
+                    clip = f"thinking{n % sounds.THINKING_VARIANTS}" if self.settings.get("thinking") else "hold"
+                    n += 1
+                    self._queue(clip, HOLD_S)
                 except Exception as e:
                     self.log("hold failed:", repr(e)[:100])
                     break

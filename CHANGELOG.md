@@ -5,6 +5,13 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.24] - 2026-12-14
+
+### Added
+- "Computing" bleeps while an answer is being made, instead of silence after the chirp, so people hear it's working
+  on it: six soft, rotating variants made from formulas like the chirps. Settings → "While it's working on an
+  answer" (or `[ack] thinking = false`) switches back to silence.
+
 ## [0.1.23] - 2026-12-14
 
 ### Fixed

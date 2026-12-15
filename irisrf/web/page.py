@@ -103,6 +103,7 @@ textarea,#an_role{width:100%;border-radius:8px;border:1px solid var(--line);back
 <label>Wake-word sensitivity <span class="v" id="v_threshold"></span><input type="range" id="threshold" min="0.05" max="0.95" step="0.05"></label>
 <label>Remembers the last <span class="v" id="v_context_s"></span><input type="range" id="context_s" min="0" max="900" step="60"></label>
 <label><span>Chirp when <span class="nm"></span> hears a question</span><select id="ack"><option value="true">On (two quick beeps, then the answer)</option><option value="false">Off</option></select></label>
+<label><span>While <span class="nm"></span> is working on an answer</span><select id="thinking"><option value="true">Computing bleeps (so people know it's on it)</option><option value="false">Silence</option></select></label>
 <div class="row2"><label>Conversation mode<select id="follow_s"><option value="0">Off (wake word every time)</option><option value="30">On (30 s to reply)</option></select></label>
 <label>Answers per 10 minutes <span class="v" id="v_rate_max"></span><input type="range" id="rate_max" min="1" max="20" step="1"></label></div>
 <label>Longest answer <span class="v" id="v_max_reply_s"></span><input type="range" id="max_reply_s" min="10" max="60" step="5"></label>
@@ -146,7 +147,7 @@ function render(){if(!S)return;const on=S.settings.enabled;
  $("lastrx").textContent=S.last_rx?("Last heard "+S.last_rx):"";
  for(const k of ["q","a","f","r"])$("s_"+k).textContent=S.stats[k]||0;
  const vs=$("voice");if(vs.options.length!==S.voices.length){vs.innerHTML=S.voices.map(v=>`<option value="${v.id}">${esc(v.name)} (${v.gender})</option>`).join("")}
- if(Date.now()-editing>4000){for(const k of ["voice","id_style","follow_s","ack","demo_capture","wake_capture"])$(k).value=String(S.settings[k]);
+ if(Date.now()-editing>4000){for(const k of ["voice","id_style","follow_s","ack","thinking","demo_capture","wake_capture"])$(k).value=String(S.settings[k]);
   $("announce_sel").value=S.settings.announce?String(S.settings.announce_every_min):"0";
   for(const k of ["tx_gain","threshold","context_s","rate_max","max_reply_s","announce_quiet_min"]){if(S.settings[k]==null)continue;$(k).value=S.settings[k];$("v_"+k).textContent=fmt[k](S.settings[k])}}
  anRender();awRender();stRender();usageRender();$("c_priv").textContent=S.say_callsigns?"Shown here; the assistant may also name the most-heard calls on the air (stats.say_callsigns).":"Private: only on this page, never on the air.";
@@ -226,7 +227,7 @@ function toast(m,bad){let el=$("toast");if(!el){el=document.createElement("div")
 async function save(d){$("saved").textContent="Saving…";try{const r=await fetch("/api/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(d)});
  const j=await r.json();if(j.error)throw new Error(j.error);S.settings=j.settings||S.settings;$("saved").textContent="Saved: takes effect on the next question";toast("Saved");render();sndKey=""}catch(e){$("saved").textContent="Couldn't save: "+e.message;toast("Couldn't save: "+e.message,true)}}
 $("toggle").onclick=()=>save({enabled:!S.settings.enabled});
-for(const k of ["voice","id_style","follow_s","ack","demo_capture","wake_capture"])$(k).onchange=e=>{editing=Date.now();const v=e.target.value;save({[k]:k==="follow_s"?+v:["ack","demo_capture","wake_capture"].includes(k)?v==="true":v})};
+for(const k of ["voice","id_style","follow_s","ack","thinking","demo_capture","wake_capture"])$(k).onchange=e=>{editing=Date.now();const v=e.target.value;save({[k]:k==="follow_s"?+v:["ack","thinking","demo_capture","wake_capture"].includes(k)?v==="true":v})};
 for(const k of ["tx_gain","threshold","context_s","rate_max","max_reply_s","announce_quiet_min"]){$(k).oninput=e=>{editing=Date.now();$("v_"+k).textContent=fmt[k](e.target.value)};
  $(k).onchange=e=>{editing=Date.now();save({[k]:+e.target.value})}}
 function tab(){const h=(location.hash||"#live").slice(1);const ok=[...document.querySelectorAll("section[data-tab]")].some(s=>s.dataset.tab===h)?h:"live";
