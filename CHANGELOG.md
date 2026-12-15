@@ -5,6 +5,14 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.25] - 2026-12-14
+
+### Fixed
+- A transmission whose recording app_rpt named a hundredth of a second off its logged key (two clock readings) was
+  never handled: it waited forever for a file that doesn't exist under that name. The nearest recording within 0.1 s
+  is used now, also by the scan while receiving.
+- Zero bytes left in handled.txt by a power cut made an old transmission look unhandled after a restart.
+
 ## [0.1.24] - 2026-12-14
 
 ### Added

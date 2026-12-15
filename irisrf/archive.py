@@ -23,6 +23,25 @@ def key_time(key: str) -> float:
     return t + (int(frac) / 100.0 if frac.isdigit() and len(frac) == 2 else 0.0)
 
 
+def wav_for(archive_dir: str, key: str, slack: float = 0.1) -> str | None:
+    """The recording of a logged keyup. app_rpt names the file and logs the key from two clock readings, so they can
+    differ by a hundredth or two (12-14 20:53: logged ...532565, saved ...532564): the nearest file within ``slack``."""
+    p = os.path.join(archive_dir, key + ".wav")
+    if os.path.exists(p):
+        return p
+    t = key_time(key)
+    best = None
+    for q in glob.glob(os.path.join(archive_dir, key[:10] + "*.wav")):
+        k = os.path.basename(q)[:-4]
+        try:
+            d = abs(key_time(k) - t)
+        except ValueError:
+            continue
+        if d <= slack and (best is None or d < best[0]):
+            best = (d, q)
+    return best[1] if best else None
+
+
 def received(archive_dir: str, done: set[str], merge_gap: float = 0.8,
              now: float | None = None) -> list[tuple[str, list[str], list[str]]]:
     """Finished, not yet handled transmissions: ``[(first key, [keys], [wav paths])]``.
@@ -55,7 +74,7 @@ def received(archive_dir: str, done: set[str], merge_gap: float = 0.8,
         last = i == len(groups) - 1
         if last and open_key is not None and key_time(open_key) - key_time(g[-1][1]) <= merge_gap:
             continue          # still going: a reception is open right after it
-        lastp = os.path.join(archive_dir, g[-1][0] + ".wav")
+        lastp = wav_for(archive_dir, g[-1][0]) or os.path.join(archive_dir, g[-1][0] + ".wav")
         # may still be continued: judged by the key log's own unkey time, not only the file's (the file's last
         # write can come a second before the unkey: 12-14 19:38 was cut there and its next keyup came 0.12 s later)
         if last and (not os.path.exists(lastp) or now - os.path.getmtime(lastp) < merge_gap
@@ -66,8 +85,8 @@ def received(archive_dir: str, done: set[str], merge_gap: float = 0.8,
             keys = [k for k in keys if k not in done]   # it went on after it was handled: the rest on its own
             if not keys:
                 continue
-        paths = [os.path.join(archive_dir, k + ".wav") for k in keys]
-        if all(os.path.exists(p) for p in paths):
+        paths = [wav_for(archive_dir, k) for k in keys]
+        if all(paths):
             out.append((keys[0], keys, paths))
     return out
 

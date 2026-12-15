@@ -230,3 +230,17 @@ def test_called_check_hears_the_name_through_accents():
         assert not c.search(s), s
     assert safety.sound_key("Iris") == safety.sound_key("I was") == "VRVS"
     assert not safety.CalledCheck(["iris"], fuzzy=False).search("Hey Irish, what time is it")
+
+
+def test_archive_finds_a_recording_named_a_hundredth_off(tmp_path):
+    """12-14 20:53: the node logged ...532565 but saved ...532564: the reply waited forever for a missing file."""
+    d = str(tmp_path)
+    with open(os.path.join(d, "20260101.txt"), "w") as f:
+        f.write("2026010112000000,RXKEY,RPT\n2026010112000200,RXUNKEY,RPT\n"
+                "2026010112000265,RXKEY,RPT\n2026010112000400,RXUNKEY,RPT\n")
+    _rx(d, "2026010112000000")
+    _rx(d, "2026010112000264")                    # one hundredth before the logged key
+    got = archive.received(d, set())
+    assert got[0][1] == ["2026010112000000", "2026010112000265"]
+    assert got[0][2][1].endswith("2026010112000264.wav")
+    assert archive.wav_for(d, "2026010112000290") is None     # too far: not this keyup's file

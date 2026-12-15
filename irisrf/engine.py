@@ -848,7 +848,7 @@ class Engine:
         done: set[str] = set()
         if os.path.exists(state):
             with open(state) as f:
-                done = set(f.read().split())
+                done = set(f.read().replace("\x00", " ").split())   # a power cut can leave zero bytes
         self.backend.keep_ready()
         if self.stream is not None:
             self.stream.start()

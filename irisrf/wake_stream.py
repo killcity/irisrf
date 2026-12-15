@@ -22,7 +22,7 @@ from collections.abc import Callable
 
 import numpy as np
 
-from .archive import key_time
+from .archive import key_time, wav_for
 from .audio import resample
 from .wake import STEP
 
@@ -151,7 +151,10 @@ class WakeStream:
         if r is None:
             return
         for p in g["pieces"]:
-            path = os.path.join(self.dir, p["key"] + ".wav")
+            path = p.get("path") or wav_for(self.dir, p["key"])
+            if path is None:
+                return                            # not written yet: next time (keeps the pieces in order)
+            p["path"] = path
             if p["pos"] is None:
                 st = _pcm_start(path)
                 if st is None:
