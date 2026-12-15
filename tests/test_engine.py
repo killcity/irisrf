@@ -344,3 +344,18 @@ def test_wake_word_in_the_middle_comes_from_the_scan_while_receiving(make, tmp_p
     key, p = transmission(tmp_path, secs=60.0, offset=-62.0)
     eng.handle([p], key)
     assert last_rec(eng)["result"] == "answered" and last_rec(eng)["wake"]
+
+
+def test_long_reply_started_in_the_window_is_a_follow_up(make, tmp_path):
+    """12-14 20:31: the reply began 4 s after her answer and ran 28.7 s, past the end of the 30 s window."""
+    be = FakeBackend()
+    eng = make(backend=be, wake=FakeWake(hit=False))
+    now = time.time()
+    eng.conv.update(played=now - 34, until=now - 4, last=now - 34)
+    key, p = transmission(tmp_path, secs=28.7, offset=-30.0)     # started 4 s after the answer ended
+    eng.handle([p], key)
+    assert last_rec(eng)["result"] == "answered" and be.asked[-1].followup
+    key2, p2 = transmission(tmp_path, secs=5.0, offset=-2.0)     # started after the window: not a follow-up
+    eng.conv.update(played=now - 60, until=now - 30)
+    eng.handle([p2], key2)
+    assert last_rec(eng)["result"] != "answered"

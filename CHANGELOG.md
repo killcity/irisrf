@@ -5,6 +5,12 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.21] - 2026-12-14
+
+### Fixed
+- A reply in a conversation is judged by when it starts: a long one begun inside the follow-up window (`follow_s`)
+  but ending after it was taken for ordinary talk and not answered.
+
 ## [0.1.20] - 2026-12-14
 
 ### Fixed

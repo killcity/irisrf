@@ -339,12 +339,14 @@ class Engine:
         conv, now = self.conv, time.time()
         # in conversation mode everything after the answer is a follow-up, even when the wake model fires on her name
         # ("thanks, Iris", "goodbye, Iris"): otherwise it would need the whole wake phrase and be thrown out
-        in_conv = now < conv["until"] and started >= conv["played"] - 1
+        # judged by when it STARTED: a long reply begun inside the window ends after it (12-14 20:31: 28.7 s,
+        # started 4 s after the answer, finished 5 s after the window closed, and was taken for ordinary talk)
+        in_conv = started < conv["until"] and started >= conv["played"] - 1
         if in_conv and t is not None:
             self.log(f"wake word (score {score:.2f}) during the conversation: taken as a follow-up")
             t = None
         follow = t is None and in_conv
-        if t is None and now < conv["until"] and started < conv["played"] - 1:
+        if t is None and started < conv["until"] and started < conv["played"] - 1:
             self.log("transmission from before the answer finished: not a follow-up")
         if t is None and (score >= 0.2 or dur >= 2.0):
             self.log(f"no wake word: best score {score:.2f} ({dur:.1f}s, {key})")
