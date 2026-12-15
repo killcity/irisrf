@@ -105,8 +105,16 @@ class Engine:
                                         current=lambda: self._chirped.get("current"), log=self.log)
             self.backend.extra_tools = [t for t in getattr(self.backend, "extra_tools", []) if t.name != "note_feedback"]
             self.backend.extra_tools.append(self.feedback.tool())
+        from . import plugins as plugin_mod
+        self.plugins = plugin_mod.load(self, cfg.plugins, self.log)
+        for pl in self.plugins:
+            names = {t.name for t in pl.tools()}
+            self.backend.extra_tools = [t for t in getattr(self.backend, "extra_tools", []) if t.name not in names]
+            self.backend.extra_tools.extend(pl.tools())
+        extra = "".join("\n" + pl.instructions().rstrip() for pl in self.plugins if pl.instructions().strip())
         self._base_for = lambda loc: prompt.base_instructions(
-            cfg, cfg.assistant.web_search and self.backend.supports_web_search, stats_tool=cfg.stats.tool, location=loc)
+            cfg, cfg.assistant.web_search and self.backend.supports_web_search, stats_tool=cfg.stats.tool,
+            location=loc) + extra
         self._base = self._base_for(cfg.station.location)
         lim, st = cfg.limits, cfg.station
         self.settings = {"enabled": True, "voice": self.backend.voice, "id_style": cfg.station.id_style,

@@ -215,6 +215,7 @@ class Config:
     capture: Capture = field(default_factory=Capture)
     stats: Stats = field(default_factory=Stats)
     feedback: Feedback = field(default_factory=Feedback)
+    plugins: dict[str, dict] = field(default_factory=dict)     # [plugins.<name>] sections (irisrf/plugins)
     data_dir: str = "/data"
     debug: bool = False
     backend: dict[str, Any] = field(default_factory=lambda: {"type": "xai_realtime"})
@@ -255,6 +256,10 @@ def load(path: str | os.PathLike | None) -> Config:
             setattr(cfg, k, _fill(classes[k], v, k))
         elif k == "backend":
             cfg.backend = dict(v)
+        elif k == "plugins":
+            if not all(isinstance(s, dict) for s in v.values()):
+                raise ValueError("[plugins] holds one [plugins.<name>] section per plugin")
+            cfg.plugins = {str(n): dict(s) for n, s in v.items()}
         elif k in ("data_dir", "debug"):
             setattr(cfg, k, v)
         else:

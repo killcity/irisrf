@@ -5,6 +5,15 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.22] - 2026-12-14
+
+### Added
+- Plugins (docs/PLUGINS.md): extra tools and instructions for the assistant, built in or from separate packages
+  (`irisrf.plugins` entry points), each switched on per station with `[plugins.<name>] enabled = true`. One that
+  fails to load is logged and skipped.
+- The `allstar` plugin: "what are we connected to?" from the node itself (`rpt lstats` / `rpt nodes`, read only:
+  any other command is refused in code).
+
 ## [0.1.21] - 2026-12-14
 
 ### Fixed

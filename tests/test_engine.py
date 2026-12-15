@@ -67,8 +67,9 @@ def now_key(offset=0.0) -> str:
 
 @pytest.fixture
 def make(tmp_path):
-    def _make(backend=None, wake=None, transcriber=None, **limits):
+    def _make(backend=None, wake=None, transcriber=None, plugins=None, **limits):
         cfg = config.Config()
+        cfg.plugins = plugins or {}
         cfg.data_dir = str(tmp_path / "data")
         cfg.node.play_dir = str(tmp_path / "play")
         cfg.node.node_play_dir = "/node/play"

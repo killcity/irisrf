@@ -100,6 +100,10 @@ quiet_min = 15                         # only after no one was heard for this ma
 greeting = ""                          # opens the introduction, e.g. "Welcome to the Anytown repeater!"
 chime = true                           # the acknowledgement sound first
 
+[plugins.allstar]                      # "what are we connected to?" (read only; docs/PLUGINS.md)
+enabled = false
+# names = { "2560" = "the Maine hub" }
+
 [feedback]                             # "Hey Iris, make a note: ..." requests, listed on the Requests tab
 enabled = true
 max_per_day = 20
