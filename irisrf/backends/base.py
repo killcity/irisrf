@@ -26,6 +26,7 @@ class Answer:
     # ({"input_tokens", "output_tokens", "total_tokens"}; empty when it doesn't)
     tools: list[str] = field(default_factory=list)
     usage: dict = field(default_factory=dict)
+    silent: bool = False      # the service sent nothing back at all (no transcript, no reply): worth one retry
 
 
 def add_usage(total: dict, input_tokens=None, output_tokens=None, total_tokens=None) -> None:

@@ -5,6 +5,14 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.26] - 2026-12-14
+
+### Fixed
+- When the AI service sends nothing back at all for a transmission of 1.5 s or more, or the connection fails, the
+  question is asked once more on a new connection instead of being dropped as noise.
+- A made-once clip ("Checking on that", the chirps, the IDs) left empty by a power cut is made again instead of
+  failing every time; new spoken clips are synced to the card before use.
+
 ## [0.1.25] - 2026-12-14
 
 ### Fixed

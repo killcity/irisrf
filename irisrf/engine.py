@@ -181,25 +181,36 @@ class Engine:
         """The chirps and the silent clips, written into the play directory (made from formulas: sounds.py)."""
         for sid in sounds.ids():
             p = self._play(f"ack_{sid}.wav")
-            if not os.path.exists(p):
+            if not self._usable(p):
                 write_wav(p, sounds.make(sid))
-        if not os.path.exists(self._play("hold.wav")):
+        if not self._usable(self._play("hold.wav")):
             write_wav(self._play("hold.wav"), np.zeros(int(HOLD_S * RATE), np.int16))
         for i in range(sounds.THINKING_VARIANTS):
             p = self._play(f"thinking{i}.wav")
-            if not os.path.exists(p):
+            if not self._usable(p):
                 write_wav(p, sounds.thinking(i, HOLD_S))
         if not os.path.exists(self._play("silence.wav")):   # for rpt.conf idrecording when IDing by voice
             write_wav(self._play("silence.wav"), np.zeros(int(0.05 * RATE), np.int16))
+
+    @staticmethod
+    def _usable(path: str) -> bool:
+        """A made-once clip that's really there: a power cut can leave it empty (12-14: "Checking on that" was 0
+        bytes after one and failed every time)."""
+        try:
+            return os.path.getsize(path) > 44
+        except OSError:
+            return False
 
     def spoken_clip(self, name: str, text: str, loud: bool = False) -> str:
         """A fixed sentence in the current voice, made once and kept (e.g. "Checking on that.")."""
         tag = hashlib.sha1(f"{self.backend.name}|{self.backend.voice}|{text}".encode()).hexdigest()[:8]
         fn = f"{name}_{_slug(self.backend.voice)}_{tag}.wav"
         path = self._play(fn)
-        if not os.path.exists(path):
+        if not self._usable(path):
             x = self.backend.speak(text)
             write_wav(path + ".tmp", louder(x, float(self.settings["tx_gain"])) if loud else x)
+            with open(path + ".tmp", "rb") as f:
+                os.fsync(f.fileno())                 # on the card before it's used: power cuts happen
             os.replace(path + ".tmp", path)
         return fn
 
@@ -209,7 +220,7 @@ class Engine:
         st, call = self.cfg.station, str(self.settings["station_call"])
         if self.settings["id_style"] == "cw":
             fn = f"id_cw_{_slug(call)}_{int(st.cw_wpm)}_{int(st.cw_tone_hz)}.wav"
-            if not os.path.exists(self._play(fn)):
+            if not self._usable(self._play(fn)):
                 write_wav(self._play(fn), morse(call, st.cw_wpm, st.cw_tone_hz))
             return fn
         custom = st.id_text if st.id_text and call == st.callsign.upper() else ""   # id_text is for the config's callsign

@@ -32,6 +32,7 @@ from .base import EMPTY, Answer, AskContext, Backend, Speaker, Transcriber, add_
 START_TIMEOUT_S = 8.0
 TOTAL_TIMEOUT_S = 20.0
 LATE_TRANSCRIPT_S = 3.0   # OpenAI may send the input transcript after the answer: wait this long for it
+RETRY_MIN_S = 1.5         # shorter transmissions with no reply are beeps or kerchunks: not asked again
 WARM_MAX_S = 600          # a ready connection older than this is replaced (servers end idle ones at ~900 s)
 
 
@@ -104,10 +105,24 @@ class RealtimeBackend(Backend):
 
     # ---- one question ----
     def ask(self, pcm8k: np.ndarray, ctx: AskContext) -> Answer:
+        """One question. If the service sends nothing back at all, or the connection fails, it's asked once more on a
+        new connection (12-14 20:51: a follow-up got no reply at all, likely a connection the server had dropped)."""
+        run = asyncio.run_coroutine_threadsafe
         try:
-            ws = self._take()
-            fut = asyncio.run_coroutine_threadsafe(self._ask_on(ws, pcm8k, ctx), self._loop)
-            return fut.result(TOTAL_TIMEOUT_S + START_TIMEOUT_S + 5)
+            for attempt in (1, 2):
+                try:
+                    ws = self._take() if attempt == 1 else run(self._connect(), self._loop).result(15)
+                    ans = run(self._ask_on(ws, pcm8k, ctx), self._loop).result(TOTAL_TIMEOUT_S + START_TIMEOUT_S + 5)
+                except Exception as e:
+                    if attempt == 2:
+                        raise
+                    self.log("the AI service failed, asking again on a new connection:", repr(e)[:120])
+                    continue
+                if attempt == 1 and ans.silent and len(pcm8k) >= int(RETRY_MIN_S * RATE):
+                    self.log("no reply at all from the AI service: asking again on a new connection")
+                    continue
+                return ans
+            raise RuntimeError("unreachable")
         finally:
             self.keep_ready()
 
@@ -117,6 +132,7 @@ class RealtimeBackend(Backend):
         heard: str | None = None
         names: dict[str, str] = {}     # call_id / item_id -> function name
         tools: list[str] = []          # the function tools it called (usage meter)
+        silent = False                 # nothing came back at all
         usage: dict = {}               # token counts, summed over the responses (when the provider sends them)
         try:
             if ctx.instructions != self.base_instructions:
@@ -143,8 +159,9 @@ class RealtimeBackend(Backend):
                     e = json.loads(await asyncio.wait_for(ws.recv(), 0.5))
                 except TimeoutError:
                     waited = time.time() - t_sent
-                    if not started and not heard and not audio and waited > START_TIMEOUT_S:
-                        break   # no reply at all (a kerchunk, a beep, noise): nothing to answer, not an error
+                    if not started and heard is None and not audio and waited > START_TIMEOUT_S:
+                        silent = True
+                        break   # no reply at all: a kerchunk, a beep, noise... or a dead connection (retried)
                     if not finished and waited > (START_TIMEOUT_S if not started else TOTAL_TIMEOUT_S):
                         raise
                     continue
@@ -199,7 +216,7 @@ class RealtimeBackend(Backend):
         finally:
             await ws.close()
         out = resample(np.concatenate(audio), self.rate, RATE) if audio else EMPTY
-        return Answer(out, "".join(text).strip(), heard or "", tools, usage)
+        return Answer(out, "".join(text).strip(), heard or "", tools, usage, silent)
 
     def speak(self, text: str) -> np.ndarray:
         return self.speaker.speak(text, self.voice)

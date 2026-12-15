@@ -269,3 +269,28 @@ def test_pipeline_slow_and_accept_text():
 def test_callsign_tool_rejects_non_us():
     assert callsign.lookup_callsign("G4ABC") == {"error": "not a US amateur callsign"}
     assert callsign.run_tool("not json")["error"].startswith("lookup failed")
+
+
+def test_realtime_no_reply_to_a_real_question_is_asked_again(realtime_server, monkeypatch):
+    """12-14 20:51: a 3.9 s follow-up got nothing back at all. Asked again on a new connection, it's answered."""
+    from irisrf.backends import realtime
+    monkeypatch.setattr(realtime, "START_TIMEOUT_S", 0.5)
+    srv = realtime_server(silent=True)
+    logged = []
+    b = XaiRealtime(srv.url, "k", "ara", FakeSpeaker(), log=lambda *a: logged.append(" ".join(map(str, a))))
+    conns = []
+    real_connect = b._connect
+
+    async def connect():
+        conns.append(1)
+        if len(conns) == 2:
+            srv.silent = False          # the second connection works
+        return await real_connect()
+    b._connect = connect
+    ans = b.ask(tone(2.0), ctx())
+    assert ans.heard == "hey iris what is ohms law" and len(ans.audio) and len(conns) == 2
+    assert any("asking again" in m for m in logged)
+    srv.silent = True
+    conns.clear()
+    assert b.ask(tone(1.0), ctx()).heard == "" and len(conns) == 1    # a 1 s kerchunk: not asked again
+    b.close()

@@ -360,3 +360,13 @@ def test_long_reply_started_in_the_window_is_a_follow_up(make, tmp_path):
     eng.conv.update(played=now - 60, until=now - 30)
     eng.handle([p2], key2)
     assert last_rec(eng)["result"] != "answered"
+
+
+def test_an_empty_clip_left_by_a_power_cut_is_made_again(make):
+    eng = make()
+    fn = eng.spoken_clip("filler", "Checking on that.")
+    open(eng._play(fn), "wb").close()                 # 0 bytes, as after the 12-14 power cut
+    assert eng.spoken_clip("filler", "Checking on that.") == fn and os.path.getsize(eng._play(fn)) > 44
+    open(eng._play("ack_chirp.wav"), "wb").close()
+    eng.write_sounds()
+    assert os.path.getsize(eng._play("ack_chirp.wav")) > 44
