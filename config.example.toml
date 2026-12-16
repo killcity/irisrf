@@ -7,6 +7,8 @@ data_dir = "/data"          # logs, activity, settings, answer history (inside t
 callsign = "N0CALL"         # your callsign: said (or sent in CW) after every answer
 location = ""               # e.g. "Anytown, ST": the default place for weather and local questions ("" = none)
 units = "fahrenheit"        # or "celsius"
+site = ""                   # the repeater site's name, e.g. "Blackstrap Hill"
+coords = ""                 # its "latitude,longitude", e.g. "43.745,-70.322": for the weather in self-introductions
 id_style = "voice"          # "voice" (the callsign in the assistant's voice) or "cw"
 id_text = ""                # what the voice ID says; "" = the callsign spelled out
 cw_wpm = 22
@@ -99,6 +101,7 @@ every_min = 120
 quiet_min = 15                         # only after no one was heard for this many minutes (a Morse ID doesn't count)
 greeting = ""                          # opens the introduction, e.g. "Welcome to the Anytown repeater!"
 chime = true                           # the acknowledgement sound first
+weather = false                        # end with the forecast at the repeater site: needs [station] coords (US only)
 
 [plugins.allstar]                      # "what are we connected to?" (read only; docs/PLUGINS.md)
 enabled = false

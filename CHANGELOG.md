@@ -5,6 +5,14 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.28] - 2026-12-15
+
+### Added
+- Self-introductions can end with the forecast at the repeater site, from the National Weather Service ("Weather on
+  Blackstrap Hill tonight: areas of fog then light rain, low near 46, light west wind."). Set `[station] site` and
+  `coords`, then turn it on with `[announce] weather` or on the Announcements tab. US only; fetched at most every
+  30 minutes; if the forecast can't be had, the introduction goes without it.
+
 ## [0.1.27] - 2026-12-14
 
 ### Added

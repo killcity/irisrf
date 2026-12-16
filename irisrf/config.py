@@ -18,6 +18,8 @@ class Station:
     callsign: str = "N0CALL"
     location: str = ""                 # e.g. "Anytown, ST": the default place for weather and local questions
     units: str = "fahrenheit"          # or "celsius"
+    site: str = ""                     # the repeater site's name, e.g. "Blackstrap Hill" (for the weather line)
+    coords: str = ""                   # its "latitude,longitude": the weather in self-introductions (US only)
     id_style: str = "voice"            # "voice" (the callsign in the assistant's voice) or "cw" (Morse)
     id_text: str = ""                  # what the voice ID says; default: the callsign spelled out ("N 0 C A L L.")
     cw_wpm: float = 22.0
@@ -155,6 +157,7 @@ class Announce:
     quiet_min: float = 15.0            # only after nothing was heard for this long
     greeting: str = ""                 # opens the introduction, e.g. "Welcome to the Anytown repeater!"
     chime: bool = True                 # the acknowledgement sound first
+    weather: bool = False              # end with the forecast at the repeater site (needs [station] coords)
 
 
 @dataclass

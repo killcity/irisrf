@@ -61,7 +61,7 @@ TOPICS = [("Weather", r"weather|temperature|rain|snow|forecast|wind|storm|cold|w
 SETTING_LIMITS = {"tx_gain": (1.0, 2.5), "threshold": (0.05, 0.95), "context_s": (0, 900), "follow_s": (0, 60),
                   "rate_max": (1, 20), "max_reply_s": (10, 60), "announce_every_min": (15, 720),
                   "announce_quiet_min": (3, 60)}
-BOOL_SETTINGS = ("enabled", "ack", "thinking", "announce", "demo_capture", "wake_capture")
+BOOL_SETTINGS = ("enabled", "ack", "thinking", "announce", "announce_weather", "demo_capture", "wake_capture")
 HHMM = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 CALLSIGN = re.compile(r"[A-Z0-9]{1,3}\d[A-Z0-9]{0,4}[A-Z](/[A-Z0-9]{1,4})?")
 KEY_SETTINGS = {"xai_mgmt_key": "xai", "openai_admin_key": "openai", "anthropic_admin_key": "anthropic"}
@@ -136,12 +136,17 @@ class Engine:
                          "ack": cfg.ack.enabled, "ack_sound": cfg.ack.sound, "thinking": cfg.ack.thinking,
                          "announce": cfg.announce.enabled, "announce_every_min": cfg.announce.every_min,
                          "announce_quiet_min": cfg.announce.quiet_min, "announce_greeting": cfg.announce.greeting,
-                         "announce_role": cfg.assistant.role,
+                         "announce_role": cfg.assistant.role, "announce_weather": cfg.announce.weather,
                          "on_air_windows": [list(w) for w in cfg.on_air.windows], "on_air_days": list(cfg.on_air.days),
                          "station_call": st.callsign.upper(), "owner_call": (st.licensee or st.callsign).upper(),
                          "owner_name": st.operator_name, "xai_team_id": cfg.usage.xai_team_id,
                          "demo_capture": cfg.capture.demo, "wake_capture": cfg.capture.wake}
         self._announce = {"last": time.time(), "played": None, "force": False}   # not right after a (re)start
+        from .weather import SiteWeather, parse_coords
+        xy = parse_coords(st.coords)
+        if st.coords and not xy:
+            self.log("station coords not understood (want \"latitude,longitude\"): no weather in introductions")
+        self.site_weather = SiteWeather(xy, st.site, st.units, self.log) if xy else None
         self._wcap: dict[str, tuple] = {}   # transmissions waiting for their wake capture label
         self.answered: list[float] = []
         self._limit_said = 0.0
@@ -763,6 +768,11 @@ class Engine:
             "your question: weather, news, ham radio questions, callsign lookups and more.")
         if float(st["follow_s"]) > 0:   # conversation mode: how it carries on and how to end it
             text += f" After I answer, you can keep talking without saying {phrase}. When you're done, say goodbye, {a.name}."
+        sw = getattr(self, "site_weather", None)
+        if st.get("announce_weather") and sw is not None:
+            w = sw.line()
+            if w:
+                text += " " + w
         return text
 
     def on_air(self, now: float | None = None) -> bool:
@@ -787,7 +797,8 @@ class Engine:
         last = self._announce.get("played")
         return {"text": self.announce_text(), "in_schedule": self.announce_in_schedule(),
                 "last": time.strftime("%a %H:%M", time.localtime(last)) if last else None,
-                "pending": bool(self._announce.get("force"))}
+                "pending": bool(self._announce.get("force")),
+                "weather_site": (self.cfg.station.site or "the repeater site") if self.site_weather else None}
 
     def announce_now(self) -> dict:
         self._announce["force"] = True
@@ -828,7 +839,11 @@ class Engine:
     def _announce_play(self, now: float) -> bool:
         self._announce["last"] = self._announce["played"] = now
         try:
+            import glob
             f = self.spoken_clip("announce", self.announce_text())
+            for old in glob.glob(self._play("announce_*.wav")):   # the weather changes it: keep only the current one
+                if os.path.basename(old) != f:
+                    os.remove(old)
             x, _ = read_wav(self._play(f))
             secs = 0.0
             if self.cfg.announce.chime:

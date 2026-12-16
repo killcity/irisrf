@@ -364,3 +364,30 @@ def test_thinking_bleeps_rotate_while_the_answer_is_made(make, tmp_path):  # noq
     eng._hold.update(active=True, end=0.0)
     eng._keeper()
     assert eng.ami.played[0] == "hold"
+
+
+def test_site_weather_sentence_and_announcement(make, http):  # noqa: F811
+    from irisrf import weather
+    p = {"name": "Tonight", "isDaytime": False, "temperature": 46, "temperatureUnit": "F", "windSpeed": "0 to 5 mph",
+         "windDirection": "W", "shortForecast": "Areas Of Fog then Light Rain"}
+    assert weather.sentence(p, "Blackstrap Hill") == \
+        "Weather on Blackstrap Hill tonight: areas of fog then light rain, low near 46, light west wind."
+    d = dict(p, name="Wednesday", isDaytime=True, temperature=54, windSpeed="5 to 20 mph", windDirection="NW")
+    assert weather.sentence(d, "", "celsius") == \
+        "Weather at the repeater wednesday: areas of fog then light rain, high near 12, northwest wind 5 to 20 miles per hour."
+    assert weather.parse_coords("43.745, -70.322") == (43.745, -70.322) and weather.parse_coords("Falmouth") is None
+    import json as _j
+    calls = []
+    http.routes[("GET", "/points/43.7450,-70.3220")] = lambda b, h: (calls.append(1) or 200, "application/json",
+        _j.dumps({"properties": {"forecast": http.url + "/fc"}}).encode())
+    http.routes[("GET", "/fc")] = lambda b, h: (200, "application/json", _j.dumps({"properties": {"periods": [p]}}).encode())
+    sw = weather.SiteWeather((43.745, -70.322), "Blackstrap Hill", api=http.url)
+    assert sw.line(1000).startswith("Weather on Blackstrap Hill tonight") and sw.line(1100) and len(calls) == 1
+    eng = make()
+    eng.site_weather = sw
+    eng.settings["announce_weather"] = True
+    assert eng.announce_text().endswith("light west wind.")
+    eng.settings["announce_weather"] = False
+    assert "Weather" not in eng.announce_text()
+    dead = weather.SiteWeather((43.745, -70.322), api="http://127.0.0.1:9", timeout=0.5)
+    assert dead.line() == ""          # no forecast: the introduction just goes without it
