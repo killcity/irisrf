@@ -31,6 +31,11 @@ from .base import EMPTY, Answer, AskContext, Backend, Speaker, Transcriber, add_
 
 START_TIMEOUT_S = 8.0
 TOTAL_TIMEOUT_S = 20.0
+SEARCH_TIMEOUT_S = 45.0   # while it searches the web or runs a tool (12-15 18:24: a search took ~39 s)
+
+
+class SlowAnswer(TimeoutError):
+    """It began answering but didn't finish in time. Asking again would only start the wait over: not retried."""
 LATE_TRANSCRIPT_S = 3.0   # OpenAI may send the input transcript after the answer: wait this long for it
 RETRY_MIN_S = 1.5         # shorter transmissions with no reply are beeps or kerchunks: not asked again
 WARM_MAX_S = 600          # a ready connection older than this is replaced (servers end idle ones at ~900 s)
@@ -108,13 +113,21 @@ class RealtimeBackend(Backend):
         """One question. If the service sends nothing back at all, or the connection fails, it's asked once more on a
         new connection (12-14 20:51: a follow-up got no reply at all, likely a connection the server had dropped)."""
         run = asyncio.run_coroutine_threadsafe
+        if ctx.on_slow:                       # "Checking on that" once per question, not once per attempt
+            first_slow, slow_done = ctx.on_slow, []
+
+            def once() -> None:
+                if not slow_done:
+                    slow_done.append(1)
+                    first_slow()
+            ctx.on_slow = once
         try:
             for attempt in (1, 2):
                 try:
                     ws = self._take() if attempt == 1 else run(self._connect(), self._loop).result(15)
-                    ans = run(self._ask_on(ws, pcm8k, ctx), self._loop).result(TOTAL_TIMEOUT_S + START_TIMEOUT_S + 5)
+                    ans = run(self._ask_on(ws, pcm8k, ctx), self._loop).result(SEARCH_TIMEOUT_S + START_TIMEOUT_S + 5)
                 except Exception as e:
-                    if attempt == 2:
+                    if attempt == 2 or isinstance(e, SlowAnswer):
                         raise
                     self.log("the AI service failed, asking again on a new connection:", repr(e)[:120])
                     continue
@@ -151,7 +164,7 @@ class RealtimeBackend(Backend):
                                           "audio": base64.b64encode(b[i:i + chunk]).decode()}))
             await ws.send(json.dumps({"type": "input_audio_buffer.commit"}))
             await ws.send(json.dumps({"type": "response.create"}))
-            started = slow_said = finished = False
+            started = slow_said = finished = searching = False
             t_sent = time.time()
             t_done = 0.0
             calls_made = dones = 0
@@ -169,7 +182,10 @@ class RealtimeBackend(Backend):
                     if not started and heard is None and not audio and waited > START_TIMEOUT_S:
                         silent = True
                         break   # no reply at all: a kerchunk, a beep, noise... or a dead connection (retried)
-                    if not finished and waited > (START_TIMEOUT_S if not started else TOTAL_TIMEOUT_S):
+                    limit = START_TIMEOUT_S if not started else SEARCH_TIMEOUT_S if searching else TOTAL_TIMEOUT_S
+                    if not finished and waited > limit:
+                        if started:
+                            raise SlowAnswer(f"no finished answer after {waited:.0f}s") from None
                         raise
                     continue
                 t = e.get("type", "")
@@ -193,7 +209,8 @@ class RealtimeBackend(Backend):
                 elif t in ("response.output_item.added", "response.output_item.done"):
                     item = e.get("item") or {}
                     if t == "response.output_item.added" and item.get("type") not in (None, "message"):
-                        is_answering()    # a web search or a tool: it's working on an answer
+                        searching = True  # a web search or a tool: it may take a while
+                        is_answering()    # ...and it's working on an answer
                     if item.get("type") == "function_call":
                         names[item.get("call_id", "")] = names[item.get("id", "")] = item.get("name", "")
                 elif t == "response.function_call_arguments.done":

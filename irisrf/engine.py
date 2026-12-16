@@ -301,6 +301,16 @@ class Engine:
         except Exception as e:
             self.log("couldn't say checking:", repr(e)[:120])
 
+    def say_sorry(self) -> None:
+        try:
+            f = self.spoken_clip("sorry", "Sorry, I couldn't get an answer for that one. Please try asking again.",
+                                 loud=True)
+            x, _ = read_wav(self._play(f))
+            self._queue(f, len(x) / RATE)
+            self.log('no answer in time: said "Sorry"')
+        except Exception as e:
+            self.log("couldn't say sorry:", repr(e)[:120])
+
     def transmit(self, answer: np.ndarray) -> float:
         """The answer, a short pause, the station ID; louder; played. Returns its length in seconds."""
         idx, _ = read_wav(self._play(self.id_file()))
@@ -499,9 +509,14 @@ class Engine:
             return
         q = resample(x, sr, RATE)   # the whole transmission, wake phrase included: the name check needs it
         conv = self.conv
+        said = []
+
+        def checking() -> None:
+            said.append(1)
+            self.say_checking()
         ctx = AskContext(
             instructions=prompt.with_context(self.instructions(), conv["history"], follow),
-            followup=follow, on_slow=None if follow else self.say_checking,
+            followup=follow, on_slow=None if follow else checking,
             on_heard=None if follow else (lambda: self.chirp(key)),
             # a follow-up gets the chirp and the bleeps once the reply is known to be for it (not SKIP)
             on_answering=(lambda: self.chirp(key)) if follow else None,
@@ -513,6 +528,8 @@ class Engine:
         except Exception as e:
             rec["result"] = "backend error"
             self.log("backend error:", repr(e)[:300])
+            if said:   # it told them it was checking: don't leave them hanging
+                self.say_sorry()
             return
         heard, text, audio = ans.heard.strip(), ans.text.strip(), ans.audio
         rec.update(asked=True, heard=heard, answer=text, t_ai=round(time.time() - t0, 2),

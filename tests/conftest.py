@@ -79,6 +79,8 @@ class MockRealtime:
                  answer_rate=8000, answer_s=1.0, tool_call=None, transcript_after=False, usage=None, silent=False):
         self.transcript, self.answer, self.answer_rate, self.answer_s = transcript, answer, answer_rate, answer_s
         self.silent = silent  # never reply to response.create (what xAI does with a kerchunk)
+        self.search_s = 0.0   # >0: a web search that takes this long before the answer
+        self.connections = 0
         self.usage = usage   # sent in each response.done as response.usage (None: not sent)
         self.tool_call, self.transcript_after = tool_call, transcript_after
         self.sessions: list[dict] = []
@@ -97,6 +99,7 @@ class MockRealtime:
 
     async def _conn(self, ws):
         self.headers.append(dict(ws.request.headers))
+        self.connections += 1
         responses = 0
         async for raw in ws:
             e = json.loads(raw)
@@ -125,6 +128,10 @@ class MockRealtime:
                                               "call_id": "call1", "arguments": self.tool_call}))
                     await ws.send(json.dumps(self._done()))
                     continue
+                if self.search_s:
+                    await ws.send(json.dumps({"type": "response.output_item.added",
+                                              "item": {"type": "web_search_call", "id": "ws1"}}))
+                    await asyncio.sleep(self.search_s)
                 n = int(self.answer_rate * self.answer_s)
                 pcm = (np.sin(np.arange(n) * 2 * np.pi * 440 / self.answer_rate) * 8000).astype(np.int16).tobytes()
                 for i in range(0, len(pcm), 4800):

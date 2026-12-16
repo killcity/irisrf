@@ -5,6 +5,16 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.29] - 2026-12-15
+
+### Fixed
+- A slow web search was cut off after 20 s, asked again from scratch, cut off again, and the caller heard nothing
+  after "Checking on that". While it searches the web or runs a tool, an answer now gets up to 45 s; an answer that
+  started but didn't finish isn't asked again (only a question with no reply at all, or a failed connection, is);
+  "Checking on that" is said once per question.
+- If an answer still can't be had after "Checking on that", it says so ("Sorry, I couldn't get an answer for that
+  one. Please try asking again.") instead of going quiet.
+
 ## [0.1.28] - 2026-12-15
 
 ### Added

@@ -393,3 +393,17 @@ def test_short_spoken_follow_up_is_answered_but_the_courtesy_beep_is_not(make, t
         eng.answered.clear()
         eng.handle([p], key)
         assert last_rec(eng)["result"] == want
+
+
+def test_says_sorry_when_a_checked_question_fails(make, tmp_path):
+    """After "Checking on that", a failed answer ends with an apology on the air, not silence."""
+    class Failing(FakeBackend):
+        def ask(self, pcm8k, ctx):
+            ctx.on_heard()
+            ctx.on_slow()
+            raise TimeoutError("no finished answer")
+    eng = make(backend=Failing())
+    key, p = transmission(tmp_path)
+    eng.handle([p], key)
+    assert last_rec(eng)["result"] == "backend error"
+    assert any(f.startswith("filler_") for f in eng.ami.played) and eng.ami.played[-1].startswith("sorry_")

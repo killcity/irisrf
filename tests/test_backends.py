@@ -7,6 +7,7 @@ import threading
 import time
 
 import numpy as np
+import pytest
 from conftest import tone
 
 from irisrf import callsign
@@ -310,3 +311,23 @@ def test_follow_up_chirps_only_once_it_is_answering(realtime_server):
     assert not quiet.wait(0.5)
     b.close()
     b2.close()
+
+
+def test_a_slow_web_search_gets_more_time_and_is_not_restarted(realtime_server, monkeypatch):
+    """12-15 18:24: a search ran past 20 s; it was asked again from scratch, timed out again, and went quiet."""
+    from irisrf.backends import realtime
+    monkeypatch.setattr(realtime, "TOTAL_TIMEOUT_S", 0.5)
+    monkeypatch.setattr(realtime, "SEARCH_TIMEOUT_S", 3.0)
+    srv = realtime_server()
+    srv.search_s = 1.5                       # longer than the normal limit, inside the search limit
+    b = XaiRealtime(srv.url, "k", "ara", FakeSpeaker())
+    ans = b.ask(tone(2.0), ctx())
+    assert ans.text == "Voltage equals current times resistance."
+    monkeypatch.setattr(realtime, "SEARCH_TIMEOUT_S", 0.8)
+    srv.search_s = 5.0                       # never finishes in time
+    before = srv.connections
+    slow = []
+    with pytest.raises(realtime.SlowAnswer):
+        b.ask(tone(2.0), AskContext(instructions="i", on_slow=lambda: slow.append(1), slow_s=0.1))
+    assert srv.connections - before <= 1 and len(slow) == 1      # not asked again; "Checking on that" once
+    b.close()
