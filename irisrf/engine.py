@@ -91,6 +91,19 @@ def window_end(windows, days, now: float) -> float | None:
     return None
 
 
+def spoken_time(hhmm: str) -> str:
+    """ "22:00" -> "ten at night", "07:30" -> "seven 30 in the morning", "00:00" -> "midnight"."""
+    h, m = int(hhmm[:2]) % 24, int(hhmm[3:])
+    if (h, m) == (0, 0):
+        return "midnight"
+    if (h, m) == (12, 0):
+        return "noon"
+    words = ["twelve", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven"]
+    part = "in the morning" if h < 12 else "in the afternoon" if h < 17 else "in the evening" if h < 21 else "at night"
+    mins = "" if m == 0 else f" oh {m}" if m < 10 else f" {m}"
+    return f"{words[h % 12]}{mins} {part}"
+
+
 class Engine:
     def __init__(self, cfg: Config, backend: Backend | None = None, ami: Ami | None = None, wake=None,
                  transcriber=None, start_threads: bool = True):
@@ -895,6 +908,11 @@ class Engine:
             w = sw.line()
             if w:
                 text += " " + w
+        g = self.cfg.guard
+        if g.callsign and g.windows and self.guarded() is not None:   # overnight: the callsign rule
+            a0, b0 = g.windows[0]
+            text += (f" Overnight, from {spoken_time(a0)} until {spoken_time(b0)}, I answer licensed stations only, "
+                     "so please give your callsign with your question.")
         return text
 
     def on_air(self, now: float | None = None) -> bool:
@@ -945,7 +963,10 @@ class Engine:
         st = self.settings
         if not st.get("announce") or self.off():
             return False
-        if now - self._announce["last"] < float(st["announce_every_min"]) * 60 or not self.announce_in_schedule(now):
+        every = float(st["announce_every_min"])
+        if self.cfg.guard.announce_every_min > 0 and self.guarded(now) is not None:   # overnight: further apart
+            every = float(self.cfg.guard.announce_every_min)
+        if now - self._announce["last"] < every * 60 or not self.announce_in_schedule(now):
             return False
         if now - max(last_rx, self.conv["played"]) < float(st["announce_quiet_min"]) * 60 or self._rx_busy():
             return False   # someone has been on recently: wait for a quiet spell

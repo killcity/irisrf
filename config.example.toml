@@ -102,6 +102,7 @@ callsign = true                        # answer only questions that carry a lice
 rate_max = 6                           # answers per [limits] rate_window_s inside the windows (0: the usual limit)
 trip_hits = 3                          # this many filter hits within trip_min switch it off until the window ends (0: never)
 trip_min = 15
+announce_every_min = 0                 # self-introductions this far apart inside the windows (0: as usual); they also give the callsign rule
 
 [announce]                             # self-introductions (inside the on-air hours); also changeable on the web page
 enabled = false

@@ -485,3 +485,24 @@ def test_tripwire_only_inside_the_window(make, tmp_path):  # noqa: F811
         key, p = transmission(tmp_path, offset=-4.0 + i)
         eng.handle([p], key)
     assert eng.settings["enabled"]
+
+
+def test_spoken_time():
+    from irisrf.engine import spoken_time
+    assert spoken_time("22:00") == "ten at night" and spoken_time("07:00") == "seven in the morning"
+    assert spoken_time("00:00") == "midnight" and spoken_time("06:30") == "six 30 in the morning"
+
+
+def test_overnight_introduction_says_the_rule_and_is_spaced_out(make):  # noqa: F811
+    eng = make()
+    assert "licensed stations only" not in eng.announce_text()
+    eng.cfg.guard.windows = [["00:00", "24:00"]]
+    eng.cfg.guard.announce_every_min = 180
+    eng.settings.update(announce=True, announce_every_min=30, announce_quiet_min=0)
+    assert "from midnight until midnight, I answer licensed stations only" in eng.announce_text()
+    eng._announce["last"] = time.time() - 31 * 60       # past the daytime spacing, not the overnight one
+    assert not eng.maybe_announce()
+    eng._announce["last"] = time.time() - 181 * 60
+    assert eng.maybe_announce()
+    eng.cfg.guard.callsign = False
+    assert "licensed stations only" not in eng.announce_text()

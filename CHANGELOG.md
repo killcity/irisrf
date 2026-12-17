@@ -5,6 +5,14 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.31] - 2026-12-17
+
+### Added
+- [guard] announce_every_min: self-introductions inside the guard's windows this far apart (0: the usual spacing).
+  With 24-hour on-air hours it introduced itself every 30 minutes all night to an empty repeater.
+- Inside the guard's windows (callsign on), the self-introduction tells listeners the rule: "Overnight, from ten at
+  night until seven in the morning, I answer licensed stations only, so please give your callsign with your question."
+
 ## [0.1.30] - 2026-12-16
 
 ### Added

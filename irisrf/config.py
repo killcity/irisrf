@@ -183,6 +183,8 @@ class Guard:
     rate_max: int = 6
     trip_hits: int = 3
     trip_min: float = 15.0
+    announce_every_min: float = 0.0   # self-introductions inside the windows this far apart (0: the usual spacing);
+    #                                   inside them the introduction also tells listeners a callsign is needed
 
 
 @dataclass
