@@ -40,6 +40,10 @@ ASSETS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
 ASSET_FILES = {"favicon.ico": ("favicon.ico", "image/x-icon"), "icon-180.png": ("irisrf-icon-180.png", "image/png")}
 
 
+# what an operator (not an admin) may change: the on/off switch and the chime-in options (for testing them)
+OPERATOR_SETTINGS = {"enabled", "chime_questions", "chime_corrections", "chime_mentions", "chime_gap_min"}
+
+
 class Api(Protocol):
     def state(self) -> dict: ...
     def update(self, d: dict) -> dict: ...
@@ -426,8 +430,8 @@ def start(api: Api, bind: str, port: int, user: str) -> ThreadingHTTPServer:
                 n = int(self.headers.get("Content-Length", "0") or 0)
                 try:
                     data = json.loads(self.rfile.read(min(n, 20000)) or b"{}")
-                    if role != "admin" and set(data) - {"enabled"}:
-                        return self._send(403, json.dumps({"error": "your login can only switch it on or off"}))
+                    if role != "admin" and set(data) - OPERATOR_SETTINGS:
+                        return self._send(403, json.dumps({"error": "your login can only switch it on or off and change chiming in"}))
                     if "enabled" in data:
                         note(f"web: switched {'ON' if data['enabled'] else 'OFF'} by {name}")
                     elif data:

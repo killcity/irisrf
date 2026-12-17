@@ -5,6 +5,22 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.33] - 2026-12-17
+
+### Added
+- Chiming in without being called ([chime] in the config, and a "Chiming in" card on the Live tab). All off by
+  default; three switches:
+  - open questions nobody answered ("I wonder how much snow Rangeley got" → a short answer);
+  - corrections of a checkable fact stated clearly wrong (a date, a figure, a band edge), offered once, politely;
+  - when people talk about the assistant: one short, friendly line.
+
+  It uses the background transcript: a cheap text check picks candidates, then the AI decides (and says SKIP when in
+  doubt). Daytime only (never inside the overnight guard's windows), it waits 20 s after the transmission and stays
+  quiet if anyone else keys up first (checked again just before it transmits), at most one chime-in per hour (the
+  slider: 15 min to 8 h), at most one check with the AI every 3 minutes, no conversation mode afterwards. Each one
+  is logged ("CHIME-IN") and listed as "chimed in".
+- Operators (not only admins) can change the chime-in switches, for testing them; who changed what is logged.
+
 ## [0.1.32] - 2026-12-17
 
 ### Fixed

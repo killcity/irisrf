@@ -270,6 +270,8 @@ def test_tunnel_requests_sign_in_through_access_with_roles(server, cf_keys):
     assert st == 200 and json.loads(body)["you"]["role"] == "operator"
     assert raw(url + "/api/settings", json.dumps({"enabled": False}).encode(), op)[0] == 200    # the off switch
     assert raw(url + "/api/settings", json.dumps({"rate_max": 1}).encode(), op)[0] == 403
+    assert raw(url + "/api/settings", json.dumps({"chime_questions": True}).encode(), op)[0] == 200   # testing chime-ins
+    assert raw(url + "/api/settings", json.dumps({"chime_mentions": True, "tx_gain": 2}).encode(), op)[0] == 403
     assert raw(url + "/api/settings", json.dumps({"enabled": True, "voice": "x"}).encode(), op)[0] == 403
     assert raw(url + "/api/announce_now", b"", op)[0] == 403
     assert raw(url + "/logout", headers=op)[2] == b"" and \

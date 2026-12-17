@@ -60,8 +60,10 @@ TOPICS = [("Weather", r"weather|temperature|rain|snow|forecast|wind|storm|cold|w
 
 SETTING_LIMITS = {"tx_gain": (1.0, 2.5), "threshold": (0.05, 0.95), "context_s": (0, 900), "follow_s": (0, 60),
                   "rate_max": (1, 20), "max_reply_s": (10, 60), "announce_every_min": (15, 720),
-                  "announce_quiet_min": (3, 60)}
-BOOL_SETTINGS = ("enabled", "ack", "thinking", "announce", "announce_weather", "demo_capture", "wake_capture")
+                  "announce_quiet_min": (3, 60), "chime_gap_min": (15, 480)}
+BOOL_SETTINGS = ("enabled", "ack", "thinking", "announce", "announce_weather", "demo_capture", "wake_capture",
+                 "chime_questions", "chime_corrections", "chime_mentions")
+CHIME_KINDS = ("questions", "corrections", "mentions")
 HHMM = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 CALLSIGN = re.compile(r"[A-Z0-9]{1,3}\d[A-Z0-9]{0,4}[A-Z](/[A-Z0-9]{1,4})?")
 KEY_SETTINGS = {"xai_mgmt_key": "xai", "openai_admin_key": "openai", "anthropic_admin_key": "anthropic"}
@@ -176,7 +178,9 @@ class Engine:
                          "station_call": st.callsign.upper(), "owner_call": (st.licensee or st.callsign).upper(),
                          "owner_name": st.operator_name, "xai_team_id": cfg.usage.xai_team_id,
                          "demo_capture": cfg.capture.demo, "wake_capture": cfg.capture.wake,
-                         "auto_on_at": 0.0}   # set by the overnight guard's tripwire: when it switches itself back on
+                         "auto_on_at": 0.0,
+                         "chime_questions": cfg.chime.questions, "chime_corrections": cfg.chime.corrections,
+                         "chime_mentions": cfg.chime.mentions, "chime_gap_min": cfg.chime.gap_min}   # set by the overnight guard's tripwire: when it switches itself back on
         self._announce = {"last": time.time(), "played": None, "force": False}   # not right after a (re)start
         from .weather import SiteWeather, parse_coords
         xy = parse_coords(st.coords)
@@ -187,6 +191,8 @@ class Engine:
         self.answered: list[float] = []
         self._limit_said = 0.0
         self._call_asked = 0.0             # when it last asked for a callsign (overnight guard)
+        self._chime = {"last": 0.0, "checked": 0.0}   # the last chime-in, the last check with the AI
+        self._last_rx = 0.0                 # when the latest transmission started (a chime-in waits for silence)
         self._hits: list[float] = []        # filter hits inside the guard's windows (the tripwire)
         self._woke: set[str] = set()        # transmissions the wake model took (the rescue skips them)
         self._answering: set[str] = set()   # transmissions already being answered: at most once each
@@ -210,7 +216,7 @@ class Engine:
             transcriber = make_transcriber(cfg, self.backend)
         verifier = Verifier(cfg.data("callsigns-checked.json"), log=self.log) if cfg.tracker.verify else None
         self.verifier = verifier
-        self.tracker = Tracker(transcriber, cfg.data("calls.jsonl"), self.log, on_text=self.rescue,
+        self.tracker = Tracker(transcriber, cfg.data("calls.jsonl"), self.log, on_text=self.on_transcript,
                                workers=cfg.tracker.workers, min_s=cfg.tracker.min_s,
                                verifier=verifier) if transcriber else None
 
@@ -484,6 +490,7 @@ class Engine:
             while len(self._wcap) > 50:
                 self._wcap.pop(next(iter(self._wcap)))
         started = archive.key_time(key)
+        self._last_rx = max(self._last_rx, started)
         if started + dur < time.time() - self.cfg.limits.old_s:
             rec["result"] = "old"
             self.log("old recording (from before a restart): skipped")
@@ -541,6 +548,102 @@ class Engine:
             self.log(f"follow-up in the conversation ({dur:.1f}s)")
             t = 0.0
         self.answer(x, sr, key, rec, follow, t)
+
+    def on_transcript(self, key: str, text: str, wav: bytes) -> None:
+        """The background transcript of one transmission: the rescue first, then (if switched on) a chime-in."""
+        self.rescue(key, text, wav)
+        if key not in self._woke:
+            self.maybe_chime(key, text, wav)
+
+    # ---------------------------------------------------------------- chiming in (not called)
+    def chime_kind(self, text: str) -> str | None:
+        """Which switched-on kind of chime-in this transcript could be, or None. Only a candidate: the AI decides."""
+        st, t = self.settings, text or ""
+        if st.get("chime_mentions") and (self.called_exact.exact.search(t) is None) and (
+                safety.AI_TALK.search(t) or re.search(rf"\b(?:{safety._names(self.cfg.assistant.all_aliases())})\b", t, re.I)):
+            return "mentions"
+        if st.get("chime_questions") and safety.QUESTION.search(t):
+            return "questions"
+        if st.get("chime_corrections") and safety.FACTY.search(t) and len(t.split()) >= 6:
+            return "corrections"
+        return None
+
+    def chime_allowed(self, now: float) -> bool:
+        st = self.settings
+        return (not self.off() and self.on_air(now) and self.guarded(now) is None
+                and now - self._chime["last"] >= float(st["chime_gap_min"]) * 60
+                and now >= self.conv["until"] and now >= self.conv["played"] + 2)
+
+    def maybe_chime(self, key: str, text: str, wav: bytes, wait: bool = True) -> None:
+        now = time.time()
+        kind = self.chime_kind(text)
+        if kind is None or key in self._answering or not self.chime_allowed(now):
+            return
+        if now - self._chime["checked"] < self.cfg.chime.check_gap_s:
+            return
+        self._chime["checked"] = now
+        if wait:
+            threading.Thread(target=self._chime_in, args=(key, kind, wav), daemon=True).start()
+        else:
+            self._chime_in(key, kind, wav, wait=False)
+
+    def _chime_in(self, key: str, kind: str, wav: bytes, wait: bool = True) -> None:
+        x, sr = read_wav(wav)
+        started = archive.key_time(key)
+        if wait:
+            delay = started + len(x) / sr + self.cfg.chime.wait_s - time.time()
+            if delay > 0:
+                time.sleep(delay)
+
+        def someone_spoke() -> bool:
+            return self._last_rx > started + 0.5 or self._rx_busy()
+        if someone_spoke() or not self.chime_allowed(time.time()):
+            self.log(f"chime-in ({kind}): someone else spoke first, or not now: stays quiet")
+            return
+        kinds = [k for k in CHIME_KINDS if self.settings.get("chime_" + k)]
+        ctx = AskContext(instructions=prompt.chime(self.instructions(), kinds), followup=True,
+                         called=lambda s: True, slow_s=self.cfg.limits.slow_s,
+                         accept_text=lambda s: not (safety.SKIP.fullmatch(s) or safety.answer_refused(s)), log=self.log)
+        t0 = time.time()
+        try:
+            ans = self.backend.ask(resample(x, sr, RATE), ctx)
+        except Exception as e:
+            self.log(f"chime-in ({kind}): backend error:", repr(e)[:200])
+            return
+        heard, text, audio = ans.heard.strip(), ans.text.strip(), ans.audio
+        if (not text or safety.SKIP.fullmatch(text) or not len(audio) or safety.answer_refused(text)
+                or safety.question_refused(heard)):
+            self.log(f"chime-in ({kind}): nothing to add ({time.time() - t0:.1f}s)")
+            return
+        if someone_spoke() or self.off():
+            self.log(f"chime-in ({kind}): someone keyed up meanwhile: dropped")
+            return
+        max_s = min(float(self.settings["max_reply_s"]), 20.0)
+        if len(audio) > max_s * RATE:
+            audio = cut_at_pause(audio, max_s)
+        rec = {"id": key + "c", "t": time.time(), "result": "chimed in", "chime": kind, "asked": True,
+               "transmitted": True, "heard": heard, "answer": text, "t_ai": round(time.time() - t0, 2),
+               "secs_a": round(len(audio) / RATE, 1), "tools": list(ans.tools)}
+        if ans.usage:
+            rec["tokens"] = dict(ans.usage)
+        try:
+            secs = 0.0
+            if self.settings.get("ack"):
+                snd = f"ack_{self.settings['ack_sound']}.wav"
+                c, _ = read_wav(self._play(snd))
+                self._queue(snd, len(c) / RATE)
+                secs = len(c) / RATE
+            secs += self.transmit(audio)
+        except Exception as e:
+            self.log(f"chime-in ({kind}): couldn't transmit:", repr(e)[:120])
+            return
+        now = time.time()
+        self._chime["last"] = now
+        self.answered.append(now)
+        self.conv["played"] = now + secs + 1.0     # no conversation mode: they call it if they want more
+        rec.update(secs_tx=round(secs, 1), audio=self.save_history(rec["id"]))
+        self.log(f"CHIME-IN ({kind}): heard {heard!r}  said {text!r}  ({secs:.1f}s)")
+        self.record(rec)
 
     def rescue(self, key: str, text: str, wav: bytes) -> None:
         """The background transcript has the assistant's name but the wake model missed it: answer it now."""

@@ -58,7 +58,14 @@ textarea,#an_role{width:100%;border-radius:8px;border:1px solid var(--line);back
 <section data-tab="live"><div class="card"><div class="stats">
 <div class="stat"><b id="s_q">0</b><span>questions today</span></div><div class="stat"><b id="s_a">0</b><span>answered</span></div>
 <div class="stat"><b id="s_f">0</b><span>false triggers</span></div><div class="stat"><b id="s_r">0</b><span>refused</span></div></div></div>
-<div class="card"><h2>Recent questions</h2><div class="qa" id="qa"><div class="sub">Nothing yet today.</div></div></div></section>
+<div class="card"><h2>Recent questions</h2><div class="qa" id="qa"><div class="sub">Nothing yet today.</div></div></div><div class="card" id="chime_card"><h2>Chiming in (without being called)</h2><div class="settings">
+<div class="sub2">Daytime only (never during the overnight guard). <span class="nm"></span> waits 20 s after the transmission and stays quiet if anyone else keys up first; no conversation mode afterwards. Each one is logged as “chimed in”.</div>
+<label>Open questions nobody answered<select id="chime_questions"><option value="false">Off</option><option value="true">On (“I wonder how much snow Rangeley got” → a short answer)</option></select></label>
+<label>Corrections<select id="chime_corrections"><option value="false">Off</option><option value="true">On (a date, figure or band edge stated clearly wrong → a polite correction)</option></select></label>
+<label>When people talk about <span class="nm"></span><select id="chime_mentions"><option value="false">Off</option><option value="true">On (one short, friendly line)</option></select></label>
+<label>At most one chime-in every <span class="v" id="v_chime_gap_min"></span><input type="range" id="chime_gap_min" min="15" max="480" step="15"></label>
+<div class="saved" id="chime_saved"></div></div></div>
+</section>
 <section data-tab="repeater" hidden><div class="grid"><div class="card"><h2>Repeater today</h2><div class="stats"><div class="stat"><b id="r_tx">0</b><span>transmissions</span></div>
 <div class="stat"><b id="r_min">0</b><span>minutes of talk</span></div><div class="stat" style="grid-column:span 2"><b id="r_busy" style="font-size:1.1rem">–</b><span>busiest hour</span></div></div></div>
 <div class="card"><h2>Frequency activity, last 24 h</h2><div class="sub2">Transmissions per hour (bars) and minutes keyed (line)</div><div class="chart" id="c_hours"></div></div>
@@ -136,7 +143,7 @@ textarea,#an_role{width:100%;border-radius:8px;border:1px solid var(--line);back
 {const f=window.fetch.bind(window);window.fetch=async(...a)=>{const r=await f(...a);if(r.status===401)location.href="/login";return r}}
 const $=id=>document.getElementById(id);let S=null,editing=0,lastQa="";
 const fmt={announce_quiet_min:v=>v+" min",tx_gain:v=>"×"+(+v).toFixed(1),threshold:v=>(+v).toFixed(2)+(v<=0.25?" (sensitive; the transcript double-checks)":v>=0.7?" (strict)":""),
- context_s:v=>v==0?"nothing (each question stands alone)":(v/60)+" min",rate_max:v=>v,max_reply_s:v=>v+" s"};
+ context_s:v=>v==0?"nothing (each question stands alone)":(v/60)+" min",rate_max:v=>v,max_reply_s:v=>v+" s",chime_gap_min:v=>v>=60?(v/60)+" h":v+" min"};
 function esc(s){return (s||"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
 const ADMIN_TABS=["sounds","announce","settings"];
 function render(){if(!S)return;const on=S.settings.enabled;
@@ -149,9 +156,9 @@ function render(){if(!S)return;const on=S.settings.enabled;
  $("lastrx").textContent=S.last_rx?("Last heard "+S.last_rx):"";
  for(const k of ["q","a","f","r"])$("s_"+k).textContent=S.stats[k]||0;
  const vs=$("voice");if(vs.options.length!==S.voices.length){vs.innerHTML=S.voices.map(v=>`<option value="${v.id}">${esc(v.name)} (${v.gender})</option>`).join("")}
- if(Date.now()-editing>4000){for(const k of ["voice","id_style","follow_s","ack","thinking","announce_weather","demo_capture","wake_capture"])$(k).value=String(S.settings[k]);
+ if(Date.now()-editing>4000){for(const k of ["voice","id_style","follow_s","ack","thinking","announce_weather","demo_capture","wake_capture","chime_questions","chime_corrections","chime_mentions"])$(k).value=String(S.settings[k]);
   $("announce_sel").value=S.settings.announce?String(S.settings.announce_every_min):"0";
-  for(const k of ["tx_gain","threshold","context_s","rate_max","max_reply_s","announce_quiet_min"]){if(S.settings[k]==null)continue;$(k).value=S.settings[k];$("v_"+k).textContent=fmt[k](S.settings[k])}}
+  for(const k of ["tx_gain","threshold","context_s","rate_max","max_reply_s","announce_quiet_min","chime_gap_min"]){if(S.settings[k]==null)continue;$(k).value=S.settings[k];$("v_"+k).textContent=fmt[k](S.settings[k])}}
  anRender();awRender();stRender();usageRender();$("c_priv").textContent=S.say_callsigns?"Shown here; the assistant may also name the most-heard calls on the air (stats.say_callsigns).":"Private: only on this page, never on the air.";
  const key=JSON.stringify(S.qa.map(q=>q.id+q.result));if(key!==lastQa){lastQa=key;
   $("qa").innerHTML=S.qa.length?S.qa.map(q=>`<div class="q"><div class="meta"><span>${esc(q.time)}</span>
@@ -229,8 +236,8 @@ function toast(m,bad){let el=$("toast");if(!el){el=document.createElement("div")
 async function save(d){$("saved").textContent="Saving…";try{const r=await fetch("/api/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(d)});
  const j=await r.json();if(j.error)throw new Error(j.error);S.settings=j.settings||S.settings;$("saved").textContent="Saved: takes effect on the next question";toast("Saved");render();sndKey=""}catch(e){$("saved").textContent="Couldn't save: "+e.message;toast("Couldn't save: "+e.message,true)}}
 $("toggle").onclick=()=>save({enabled:!S.settings.enabled});
-for(const k of ["voice","id_style","follow_s","ack","thinking","announce_weather","demo_capture","wake_capture"])$(k).onchange=e=>{editing=Date.now();const v=e.target.value;save({[k]:k==="follow_s"?+v:["ack","thinking","announce_weather","demo_capture","wake_capture"].includes(k)?v==="true":v})};
-for(const k of ["tx_gain","threshold","context_s","rate_max","max_reply_s","announce_quiet_min"]){$(k).oninput=e=>{editing=Date.now();$("v_"+k).textContent=fmt[k](e.target.value)};
+for(const k of ["voice","id_style","follow_s","ack","thinking","announce_weather","demo_capture","wake_capture","chime_questions","chime_corrections","chime_mentions"])$(k).onchange=e=>{editing=Date.now();const v=e.target.value;save({[k]:k==="follow_s"?+v:["ack","thinking","announce_weather","demo_capture","wake_capture","chime_questions","chime_corrections","chime_mentions"].includes(k)?v==="true":v})};
+for(const k of ["tx_gain","threshold","context_s","rate_max","max_reply_s","announce_quiet_min","chime_gap_min"]){$(k).oninput=e=>{editing=Date.now();$("v_"+k).textContent=fmt[k](e.target.value)};
  $(k).onchange=e=>{editing=Date.now();save({[k]:+e.target.value})}}
 function tab(){const h=(location.hash||"#live").slice(1);const ok=[...document.querySelectorAll("section[data-tab]")].some(s=>s.dataset.tab===h)?h:"live";
  document.querySelectorAll("section[data-tab]").forEach(s=>s.hidden=s.dataset.tab!==ok);document.querySelectorAll(".tabs button").forEach(b=>b.classList.toggle("on",b.dataset.t===ok))}

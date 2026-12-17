@@ -66,6 +66,24 @@ FOLLOWUP = ("\n\nThis transmission came WITHOUT the wake word, right after your 
             " addressed by another name, a beep or an ID, reply with only SKIP.")
 
 
+CHIME_RULES = {
+    "questions": "someone asked an open factual question (weather, conditions, a fact, a date, how something works) "
+                 "that nobody answered and that you can answer accurately",
+    "corrections": "someone stated a checkable fact that is clearly wrong (a date, a figure, a frequency or band "
+                   "edge); offer the correction politely, once, without lecturing",
+    "mentions": "they're talking about you (the AI on the repeater); add one short, friendly line",
+}
+
+
+def chime(base: str, kinds: list[str]) -> str:
+    """The instructions for a chime-in: nobody called it; speak only for one of the allowed reasons."""
+    rules = "; or ".join(CHIME_RULES[k] for k in kinds if k in CHIME_RULES)
+    return base + ("\n\nNOBODY CALLED YOU. You overheard this transmission between other operators. Speak only if "
+                   f"{rules}. Start with a short lead-in such as \"If I can jump in,\" and keep it to one or two "
+                   "sentences. If it's personal, if you're not sure of the facts, if someone else is being asked, or "
+                   "if it isn't clearly one of those cases, reply with only SKIP. When in doubt, SKIP.")
+
+
 def base_instructions(cfg: Config, web_search: bool, stats_tool: bool = False, location: str | None = None) -> str:
     a, s = cfg.assistant, cfg.station
     loc_name = s.location if location is None else location

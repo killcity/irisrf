@@ -391,3 +391,70 @@ def test_site_weather_sentence_and_announcement(make, http):  # noqa: F811
     assert "Weather" not in eng.announce_text()
     dead = weather.SiteWeather((43.745, -70.322), api="http://127.0.0.1:9", timeout=0.5)
     assert dead.line() == ""          # no forecast: the introduction just goes without it
+
+
+# ---------------------------------------------------------------- chiming in
+def chime_setup(make, tmp_path, text="Sunny, 28 degrees at Blackstrap.", **on):  # noqa: F811
+    eng = make(backend=FakeBackend(heard="I wonder how cold it is on Blackstrap right now?", text=text))
+    eng.settings.update({"chime_" + k: v for k, v in on.items()})
+    key, p = transmission(tmp_path)
+    with open(p, "rb") as f:
+        wav = f.read()
+    return eng, key, wav
+
+
+def test_chime_off_by_default(make, tmp_path):  # noqa: F811
+    eng, key, wav = chime_setup(make, tmp_path)
+    eng.maybe_chime(key, "I wonder how cold it is on Blackstrap right now?", wav, wait=False)
+    assert not eng.backend.asked and eng.ami.played == []
+
+
+def test_chime_kinds(make, tmp_path):  # noqa: F811
+    eng, _, _ = chime_setup(make, tmp_path, questions=True, corrections=True, mentions=True)
+    assert eng.chime_kind("I wonder how much snow Rangeley got") == "questions"
+    assert eng.chime_kind("we now have an AI on the repeater") == "mentions"
+    assert eng.chime_kind("I think Iris is pretty neat") == "mentions"
+    assert eng.chime_kind("the two meter band goes up to 150 megahertz you know") == "corrections"
+    assert eng.chime_kind("yeah, roger that, sounds good") is None
+    assert eng.chime_kind("hey Iris what's the weather") == "questions"   # called: not a mention (the rescue has it)
+    eng.settings.update(chime_questions=False, chime_corrections=False)
+    assert eng.chime_kind("I wonder how much snow Rangeley got") is None
+
+
+def test_chime_in_on_an_open_question(make, tmp_path):  # noqa: F811
+    eng, key, wav = chime_setup(make, tmp_path, questions=True)
+    eng.maybe_chime(key, "I wonder how cold it is on Blackstrap right now?", wav, wait=False)
+    r = eng.recs[-1]
+    assert r["result"] == "chimed in" and r["chime"] == "questions" and eng.ami.played[-1] == "reply"
+    assert "NOBODY CALLED YOU" in eng.backend.asked[-1].instructions
+    assert eng.conv["until"] == 0.0                      # no conversation mode afterwards
+    n = len(eng.backend.asked)
+    eng._chime["checked"] = 0.0
+    eng.maybe_chime(key, "I wonder how cold it is on Blackstrap right now?", wav, wait=False)
+    assert len(eng.backend.asked) == n                   # at most one chime-in per gap
+
+
+def test_chime_quiet_when_someone_answers_first(make, tmp_path):  # noqa: F811
+    eng, key, wav = chime_setup(make, tmp_path, questions=True)
+    eng._last_rx = time.time()                           # another station keyed up after the question
+    eng.maybe_chime(key, "I wonder how cold it is on Blackstrap right now?", wav, wait=False)
+    assert not eng.backend.asked and eng.ami.played == []
+
+
+def test_chime_skip_and_guard(make, tmp_path):  # noqa: F811
+    eng, key, wav = chime_setup(make, tmp_path, text="SKIP", questions=True)
+    eng.maybe_chime(key, "I wonder how cold it is on Blackstrap right now?", wav, wait=False)
+    assert eng.backend.asked and eng.ami.played == [] and eng._chime["last"] == 0.0
+    eng, key, wav = chime_setup(make, tmp_path, questions=True)
+    eng.cfg.guard.windows = [["00:00", "24:00"]]          # overnight: never
+    eng.maybe_chime(key, "I wonder how cold it is on Blackstrap right now?", wav, wait=False)
+    assert not eng.backend.asked
+
+
+def test_chime_settings_from_the_page(make):  # noqa: F811
+    eng = make()
+    eng.update_settings({"chime_questions": True, "chime_mentions": False, "chime_gap_min": 5})
+    assert eng.settings["chime_questions"] is True and eng.settings["chime_gap_min"] == 15
+    from irisrf.web.page import PAGE
+    for k in ("chime_questions", "chime_corrections", "chime_mentions", "chime_gap_min"):
+        assert f'id="{k}"' in PAGE

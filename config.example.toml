@@ -104,6 +104,14 @@ trip_hits = 3                          # this many filter hits within trip_min s
 trip_min = 15
 announce_every_min = 0                 # self-introductions this far apart inside the windows (0: as usual); they also give the callsign rule
 
+[chime]                                # chiming in without being called (daytime only; also on the web page's Live tab)
+questions = false                      # open questions nobody answered
+corrections = false                    # a checkable fact stated clearly wrong: a polite correction, once
+mentions = false                       # people talking about the assistant: one short, friendly line
+gap_min = 60                           # at most one chime-in this often
+wait_s = 20                            # after the transmission; anyone else keying up first keeps it quiet
+check_gap_s = 180                      # at most one check with the AI this often (each costs a request)
+
 [announce]                             # self-introductions (inside the on-air hours); also changeable on the web page
 enabled = false
 every_min = 120

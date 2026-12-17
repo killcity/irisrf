@@ -188,6 +188,23 @@ class Guard:
 
 
 @dataclass
+class Chime:
+    """Chiming in without being called, now and then, on what operators are saying (the background transcript).
+    All off by default; each can be switched on the web page. Daytime only: never inside the overnight guard's
+    windows or outside the on-air hours. It waits wait_s after the transmission and stays quiet if anyone else
+    keys up first; at most one chime-in every gap_min, and it doesn't open conversation mode.
+    - questions: an open factual question nobody answered ("I wonder how much snow Rangeley got").
+    - corrections: a checkable fact stated clearly wrong (a date, a figure, a band edge): offered once, politely.
+    - mentions: people talking about the assistant: one short friendly line."""
+    questions: bool = False
+    corrections: bool = False
+    mentions: bool = False
+    gap_min: float = 60.0              # least minutes between two chime-ins
+    wait_s: float = 20.0               # after the transmission ends, nobody else may key up for this long
+    check_gap_s: float = 180.0         # least seconds between two checks with the AI (each check costs a request)
+
+
+@dataclass
 class Usage:
     """The usage meter. Provider account usage (optional) needs admin/management keys, entered on the web page and
     kept in <data_dir>/secrets/provider-keys.json (mode 0600), never sent back to the page."""
@@ -235,6 +252,7 @@ class Config:
     announce: Announce = field(default_factory=Announce)
     on_air: OnAir = field(default_factory=OnAir)
     guard: Guard = field(default_factory=Guard)
+    chime: Chime = field(default_factory=Chime)
     usage: Usage = field(default_factory=Usage)
     capture: Capture = field(default_factory=Capture)
     stats: Stats = field(default_factory=Stats)
@@ -272,7 +290,7 @@ def load(path: str | os.PathLike | None) -> Config:
             raw = tomllib.load(f)
     cfg = Config()
     classes = {"station": Station, "node": Node, "ami": Ami, "web": Web, "wake": Wake, "assistant": Assistant,
-               "limits": Limits, "ack": Ack, "tracker": Tracker, "announce": Announce, "on_air": OnAir, "guard": Guard,
+               "limits": Limits, "ack": Ack, "tracker": Tracker, "announce": Announce, "on_air": OnAir, "guard": Guard, "chime": Chime,
                "usage": Usage, "capture": Capture, "stats": Stats,
                "feedback": Feedback}
     for k, v in raw.items():

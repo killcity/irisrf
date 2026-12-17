@@ -25,6 +25,15 @@ PARROT = re.compile(
 # web addresses and phone numbers in an answer
 URLISH = re.compile(r"(https?://|www\.|\b\w+\.(com|org|net|io)\b|\b\d{3}[-. ]\d{3}[-. ]\d{4}\b)", re.I)
 
+# chime-in candidates (the AI decides; these only keep it from being asked about every transmission)
+QUESTION = re.compile(r"\?|\b(i wonder|wondering (if|what|how|when|whether)|does any(one|body) know|any(one|body) know|"
+                      r"what(?:'s| is| was| were) the|how (much|many|far|cold|warm|hot|high|low|long|big|fast)|"
+                      r"when (is|was|does|did|will)|who (is|was))\b", re.I)
+FACTY = re.compile(r"\d|\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty|forty|fifty|"
+                   r"sixty|seventy|eighty|ninety|hundred|thousand|degrees|inches|miles|megahertz|kilohertz|meters)\b", re.I)
+AI_TALK = re.compile(r"\b(the|this|that|an|our) (ai|a\.i\.|bot|robot|computer)\b|\bartificial intelligence\b", re.I)
+
+
 SLEEP = re.compile(r"\b(sleep|go to sleep|stand ?by|over and out)\b", re.I)   # ends the conversation silently
 BYE = re.compile(r"\b(thanks|thank you|that'?s all|goodbye|bye|73|seventy[- ]three)\b", re.I)
 SKIP = re.compile(r"\W*skip\W*", re.I)

@@ -79,7 +79,8 @@ class DemoSource:
                          "announce_greeting": "Welcome to the Anytown repeater!", "announce_role": "the club's helper",
                          "on_air_windows": [["00:00", "24:00"]], "on_air_days": [0, 1, 2, 3, 4, 5, 6],   # all day: screenshots at any hour
                          "station_call": STATION, "owner_call": "K0TEST", "owner_name": "Sam", "xai_team_id": "",
-                         "demo_capture": False, "wake_capture": False}
+                         "demo_capture": False, "wake_capture": False, "chime_questions": False,
+                         "chime_corrections": False, "chime_mentions": False, "chime_gap_min": 60}
         self._played = now - 5400
         self.hist_dir = tempfile.mkdtemp(prefix="irisrf-demo-")
         for sid in sounds.ids():
