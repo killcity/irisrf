@@ -407,3 +407,17 @@ def test_says_sorry_when_a_checked_question_fails(make, tmp_path):
     eng.handle([p], key)
     assert last_rec(eng)["result"] == "backend error"
     assert any(f.startswith("filler_") for f in eng.ami.played) and eng.ami.played[-1].startswith("sorry_")
+
+
+def test_rescue_needs_the_name_not_a_sound_alike(make, tmp_path):
+    # 12-17 09:54: "Oh, okay. I was thinking, uh, locally" was taken for "okay, Iris" by the transcript rescue
+    text = "Oh, okay. I was thinking, uh, locally. So you're doing this through Echo Link or All Star?"
+    be = FakeBackend(heard=text)
+    eng = make(backend=be, wake=FakeWake(hit=False))
+    key, p = transmission(tmp_path)
+    with open(p, "rb") as f:
+        wav = f.read()
+    eng.handle([p], key)
+    eng.rescue(key, text, wav)
+    assert not be.asked and eng.ami.played == []
+    assert eng.called.search("hey I was, what's the weather")       # the wake model's own check keeps the sound-alikes

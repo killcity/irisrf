@@ -5,6 +5,14 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.32] - 2026-12-17
+
+### Fixed
+- The transcript rescue (the wake model heard nothing, the background transcript has the name) answered "Oh, okay.
+  I was thinking, uh, locally...": "okay, I was" sounds like "okay, Iris", and the answer opened conversation mode,
+  so the next remark got an answer too. The rescue now needs the name as spelled; sound-alikes only count when the
+  wake model itself fired.
+
 ## [0.1.31] - 2026-12-17
 
 ### Added

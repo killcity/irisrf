@@ -137,6 +137,9 @@ class Engine:
                                      skip_s=wake.window_s - LEAD_S, merge_gap=cfg.node.merge_gap_s, log=self.log)
         names = cfg.assistant.all_aliases()
         self.called = safety.called_regex(names)
+        # the transcript rescue (the wake model heard nothing): the name as spelled, no sound-alikes. 12-17 09:54:
+        # "Oh, okay. I was thinking..." matched "okay, Iris" by sound and it answered a question nobody asked
+        self.called_exact = safety.CalledCheck(names, fuzzy=False)
         self.bye, self.sleep = safety.bye_regex(names), safety.sleep_regex(names)
         if cfg.stats.tool:
             from .stats import stats_tool
@@ -541,7 +544,7 @@ class Engine:
 
     def rescue(self, key: str, text: str, wav: bytes) -> None:
         """The background transcript has the assistant's name but the wake model missed it: answer it now."""
-        if key in self._woke or not self.called.search(text or "") or self.off() or not self.on_air():
+        if key in self._woke or not self.called_exact.search(text or "") or self.off() or not self.on_air():
             return
         x, sr = read_wav(wav)
         if archive.key_time(key) + len(x) / sr < time.time() - 30:
@@ -648,7 +651,8 @@ class Engine:
             rec["result"] = "no words"
             self.log("nothing understood: not answered")
             return
-        if not follow and not self.called.search(heard):
+        called = self.called_exact if rec.get("rescued") else self.called
+        if not follow and not called.search(heard):
             rec["result"] = "false trigger"
             self.log("false wake: its name isn't in the transcript: not answered")
             return
