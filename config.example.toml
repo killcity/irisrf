@@ -112,6 +112,13 @@ gap_min = 60                           # at most one chime-in this often
 wait_s = 20                            # after the transmission; anyone else keying up first keeps it quiet
 check_gap_s = 180                      # at most one check with the AI this often (each costs a request)
 
+[clock]                                # the talking clock: time + weather near the top of the hour (also on the web page)
+enabled = false
+style = "friendly"                     # or "terse" (classic)
+windows = [["07:00", "22:00"]]
+quiet_s = 60                           # nothing heard for this long first
+max_late_min = 10                      # no quiet moment by then: that hour is skipped
+
 [announce]                             # self-introductions (inside the on-air hours); also changeable on the web page
 enabled = false
 every_min = 120

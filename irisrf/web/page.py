@@ -85,6 +85,11 @@ textarea,#an_role{width:100%;border-radius:8px;border:1px solid var(--line);back
 <div class="row2"><label>How often<select id="announce_sel"><option value="0">Off</option><option value="30">Twice an hour</option><option value="60">Every hour</option><option value="120">Every 2 hours</option><option value="180">Every 3 hours</option><option value="360">Every 6 hours</option></select></label>
 <label>Only after the frequency is quiet for <span class="v" id="v_announce_quiet_min"></span><input type="range" id="announce_quiet_min" min="3" max="60" step="1"></label></div>
 <button class="btn" id="an_play">▶ Play it on the air now</button><div class="sub2">Plays at the next quiet moment (never over someone), then your ID.</div></div></div>
+<div class="card"><h2>Talking clock</h2><div class="sub2">Near the top of the hour, when the frequency is quiet: the time and the weather at the repeater site right now (plus any warning, watch or advisory), then your ID. If nobody leaves a gap within 10 minutes, that hour is skipped.</div><div class="settings">
+<div class="row2"><label>Talking clock<select id="clock"><option value="false">Off</option><option value="true">On</option></select></label>
+<label>Wording<select id="clock_style"><option value="friendly">Friendly (“Good morning! It's ten o'clock. On the hill it's 28 degrees and clear…”)</option><option value="terse">Classic (“The time is 10 AM. 28 degrees, clear…”)</option></select></label></div>
+<div class="row2"><label>From<input type="time" id="clock_from"></label><label>Until<input type="time" id="clock_until"></label></div>
+<button class="btn" id="clock_play">▶ Play it on the air now</button></div></div>
 <div class="card"><h2>When</h2><div class="sub2">Self-introductions follow the on-air hours, the same hours <span class="nm"></span> answers in. "Play it on the air now" works any time.</div>
 <div class="sub2" id="an_hours"></div><a class="btn ghost" href="#settings" style="display:inline-flex;align-items:center;text-decoration:none">Change the on-air hours</a></div>
 <div class="card" style="grid-column:1/-1"><h2>What <span class="nm"></span> says</h2><div class="settings">
@@ -156,7 +161,7 @@ function render(){if(!S)return;const on=S.settings.enabled;
  $("lastrx").textContent=S.last_rx?("Last heard "+S.last_rx):"";
  for(const k of ["q","a","f","r"])$("s_"+k).textContent=S.stats[k]||0;
  const vs=$("voice");if(vs.options.length!==S.voices.length){vs.innerHTML=S.voices.map(v=>`<option value="${v.id}">${esc(v.name)} (${v.gender})</option>`).join("")}
- if(Date.now()-editing>4000){for(const k of ["voice","id_style","follow_s","ack","thinking","announce_weather","demo_capture","wake_capture","chime_questions","chime_corrections","chime_mentions"])$(k).value=String(S.settings[k]);
+ if(Date.now()-editing>4000){for(const k of ["voice","id_style","follow_s","ack","thinking","announce_weather","demo_capture","wake_capture","chime_questions","chime_corrections","chime_mentions","clock","clock_style"])$(k).value=String(S.settings[k]);const cw=(S.settings.clock_windows||[])[0];if(cw){$("clock_from").value=cw[0];$("clock_until").value=cw[1]==="24:00"?"00:00":cw[1]}
   $("announce_sel").value=S.settings.announce?String(S.settings.announce_every_min):"0";
   for(const k of ["tx_gain","threshold","context_s","rate_max","max_reply_s","announce_quiet_min","chime_gap_min"]){if(S.settings[k]==null)continue;$(k).value=S.settings[k];$("v_"+k).textContent=fmt[k](S.settings[k])}}
  anRender();awRender();stRender();usageRender();$("c_priv").textContent=S.say_callsigns?"Shown here; the assistant may also name the most-heard calls on the air (stats.say_callsigns).":"Private: only on this page, never on the air.";
@@ -228,6 +233,8 @@ function usageRender(){const U=S.usage;if(!U)return;const u=U.local||{},P=["toda
  $("prov").innerHTML=(U.provider||[]).map(p=>`<div><b>${esc(p.name)} account${p.cycle?", "+esc(p.cycle):""}:</b> `+(p.pending?"checking…":p.error?`<span class="err">couldn't read (${esc(p.error)})</span>`:
   p.percent!=null?`<b>${p.percent}%</b> of the monthly limit used`:p.spend_usd!=null?`$${(+p.spend_usd).toFixed(2)} this month`:"no figure")+(p.checked?` · checked ${esc(p.checked)}`:"")+"</div>").join("")}
 $("an_saveword").onclick=()=>save({announce_greeting:$("an_greet").value,announce_role:$("an_role").value});
+for(const id of ["clock_from","clock_until"])$(id).onchange=()=>{editing=Date.now();const a=$("clock_from").value,b=$("clock_until").value;if(a&&b&&a!==b)save({clock_windows:[[a,b==="00:00"?"24:00":b]]})};
+$("clock_play").onclick=async()=>{if(!confirm("Play the talking clock on the air now?"))return;try{const r=await fetch("/api/clock_now",{method:"POST"});if(!r.ok)throw new Error(r.status);toast("Queued: plays at the next quiet moment")}catch(e){toast("Couldn't: "+e.message,true)}};
 $("an_play").onclick=async()=>{if(!confirm("Play the self-introduction on the air now?"))return;try{const r=await fetch("/api/announce_now",{method:"POST"});if(!r.ok)throw new Error(r.status);toast("Queued: plays at the next quiet moment");poll()}catch(e){toast("Couldn't: "+e.message,true)}};
 $("announce_sel").onchange=e=>{editing=Date.now();const v=+e.target.value;save(v?{announce:true,announce_every_min:v}:{announce:false})};
 async function poll(){try{const r=await fetch("/api/state");S=await r.json();render();charts();sounds()}catch(e){$("statustext").textContent="No connection"}}
@@ -236,7 +243,7 @@ function toast(m,bad){let el=$("toast");if(!el){el=document.createElement("div")
 async function save(d){$("saved").textContent="Saving…";try{const r=await fetch("/api/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(d)});
  const j=await r.json();if(j.error)throw new Error(j.error);S.settings=j.settings||S.settings;$("saved").textContent="Saved: takes effect on the next question";toast("Saved");render();sndKey=""}catch(e){$("saved").textContent="Couldn't save: "+e.message;toast("Couldn't save: "+e.message,true)}}
 $("toggle").onclick=()=>save({enabled:!S.settings.enabled});
-for(const k of ["voice","id_style","follow_s","ack","thinking","announce_weather","demo_capture","wake_capture","chime_questions","chime_corrections","chime_mentions"])$(k).onchange=e=>{editing=Date.now();const v=e.target.value;save({[k]:k==="follow_s"?+v:["ack","thinking","announce_weather","demo_capture","wake_capture","chime_questions","chime_corrections","chime_mentions"].includes(k)?v==="true":v})};
+for(const k of ["voice","id_style","follow_s","ack","thinking","announce_weather","demo_capture","wake_capture","chime_questions","chime_corrections","chime_mentions","clock","clock_style"])$(k).onchange=e=>{editing=Date.now();const v=e.target.value;save({[k]:k==="follow_s"?+v:["ack","thinking","announce_weather","demo_capture","wake_capture","chime_questions","chime_corrections","chime_mentions","clock","clock_style"].includes(k)?v==="true":v})};
 for(const k of ["tx_gain","threshold","context_s","rate_max","max_reply_s","announce_quiet_min","chime_gap_min"]){$(k).oninput=e=>{editing=Date.now();$("v_"+k).textContent=fmt[k](e.target.value)};
  $(k).onchange=e=>{editing=Date.now();save({[k]:+e.target.value})}}
 function tab(){const h=(location.hash||"#live").slice(1);const ok=[...document.querySelectorAll("section[data-tab]")].some(s=>s.dataset.tab===h)?h:"live";

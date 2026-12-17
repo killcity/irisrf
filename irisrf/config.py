@@ -205,6 +205,19 @@ class Chime:
 
 
 @dataclass
+class Clock:
+    """The talking clock: near the top of the hour, when the frequency is quiet, the time and the weather at the repeater
+    site right now (NWS; plus any warning, watch or advisory), then the station ID. Off by default; switched on, its
+    hours and its wording are on the web page (Announcements). If no quiet moment comes within max_late_min after
+    the hour, that hour is skipped rather than talking over anyone."""
+    enabled: bool = False
+    style: str = "friendly"            # "friendly": "Good morning! It's ten o'clock..."; "terse": "The time is 10 AM. 28 degrees..."
+    windows: list[list[str]] = field(default_factory=lambda: [["07:00", "22:00"]])   # local "HH:MM" pairs
+    quiet_s: float = 60.0              # nothing heard for this long before it speaks
+    max_late_min: float = 10.0
+
+
+@dataclass
 class Usage:
     """The usage meter. Provider account usage (optional) needs admin/management keys, entered on the web page and
     kept in <data_dir>/secrets/provider-keys.json (mode 0600), never sent back to the page."""
@@ -253,6 +266,7 @@ class Config:
     on_air: OnAir = field(default_factory=OnAir)
     guard: Guard = field(default_factory=Guard)
     chime: Chime = field(default_factory=Chime)
+    clock: Clock = field(default_factory=Clock)
     usage: Usage = field(default_factory=Usage)
     capture: Capture = field(default_factory=Capture)
     stats: Stats = field(default_factory=Stats)
@@ -290,7 +304,7 @@ def load(path: str | os.PathLike | None) -> Config:
             raw = tomllib.load(f)
     cfg = Config()
     classes = {"station": Station, "node": Node, "ami": Ami, "web": Web, "wake": Wake, "assistant": Assistant,
-               "limits": Limits, "ack": Ack, "tracker": Tracker, "announce": Announce, "on_air": OnAir, "guard": Guard, "chime": Chime,
+               "limits": Limits, "ack": Ack, "tracker": Tracker, "announce": Announce, "on_air": OnAir, "guard": Guard, "chime": Chime, "clock": Clock,
                "usage": Usage, "capture": Capture, "stats": Stats,
                "feedback": Feedback}
     for k, v in raw.items():

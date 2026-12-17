@@ -51,6 +51,8 @@ class Api(Protocol):
     def password(self) -> str | None: ...
     def announce_now(self) -> dict: ...
 
+    def clock_now(self) -> dict: ...
+
 
 def start(api: Api, bind: str, port: int, user: str) -> ThreadingHTTPServer:
     opt = lambda name, default=None: (getattr(api, name)() if hasattr(api, name) else default)  # noqa: E731
@@ -421,6 +423,11 @@ def start(api: Api, bind: str, port: int, user: str) -> ThreadingHTTPServer:
                 if role != "admin":
                     return self._send(403, json.dumps({"error": "admins only"}))
                 return self._users_admin(name)
+            if self.path == "/api/clock_now":
+                if role != "admin":
+                    return self._send(403, json.dumps({"error": "your login can only switch it on or off"}))
+                note(f"web: talking clock now by {name}")
+                return self._send(200, json.dumps(api.clock_now()))
             if self.path == "/api/announce_now":
                 if role != "admin":
                     return self._send(403, json.dumps({"error": "your login can only switch it on or off"}))
@@ -460,6 +467,9 @@ class EngineApi:
 
     def announce_now(self) -> dict:
         return self.engine.announce_now()
+
+    def clock_now(self) -> dict:
+        return self.engine.clock_now()
 
     def audio_path(self, name: str) -> str | None:
         name = os.path.basename(name)

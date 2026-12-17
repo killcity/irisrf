@@ -80,7 +80,8 @@ class DemoSource:
                          "on_air_windows": [["00:00", "24:00"]], "on_air_days": [0, 1, 2, 3, 4, 5, 6],   # all day: screenshots at any hour
                          "station_call": STATION, "owner_call": "K0TEST", "owner_name": "Sam", "xai_team_id": "",
                          "demo_capture": False, "wake_capture": False, "chime_questions": False,
-                         "chime_corrections": False, "chime_mentions": False, "chime_gap_min": 60}
+                         "chime_corrections": False, "chime_mentions": False, "chime_gap_min": 60,
+                         "clock": False, "clock_style": "friendly", "clock_windows": [["07:00", "22:00"]]}
         self._played = now - 5400
         self.hist_dir = tempfile.mkdtemp(prefix="irisrf-demo-")
         for sid in sounds.ids():
@@ -180,6 +181,9 @@ class DemoApi:
         return None
 
     def announce_now(self) -> dict:
+        return {"ok": True}
+
+    def clock_now(self) -> dict:
         return {"ok": True}
 
 

@@ -458,3 +458,89 @@ def test_chime_settings_from_the_page(make):  # noqa: F811
     from irisrf.web.page import PAGE
     for k in ("chime_questions", "chime_corrections", "chime_mentions", "chime_gap_min"):
         assert f'id="{k}"' in PAGE
+
+
+# ---------------------------------------------------------------- the talking clock
+class FakeSiteWeather:
+    place = "Blackstrap Hill"
+
+    def __init__(self, obs=None, alerts=()):
+        self.obs, self._alerts = obs, list(alerts)
+
+    def current(self):
+        return self.obs
+
+    def alerts(self):
+        return self._alerts
+
+    def line(self):
+        return ""
+
+
+def test_clock_text_friendly_and_terse(make):  # noqa: F811
+    eng = make()
+    eng.site_weather = FakeSiteWeather({"temp": 28, "sky": "clear", "wind": "west wind 8 miles per hour"},
+                                       ["Winter Storm Warning"])
+    t = time.mktime((2026, 12, 17, 10, 0, 0, 0, 0, -1))
+    assert eng.clock_text(t) == ("Good morning! It's ten o'clock in the morning. On Blackstrap Hill it's 28 degrees and "
+                                 "clear, with a west wind at 8 miles per hour. A Winter Storm Warning is in effect.")
+    eng.settings["clock_style"] = "terse"
+    assert eng.clock_text(t + 240).startswith("The time is 10:04 AM. Blackstrap Hill: 28 degrees, clear, west wind 8")
+    eng.site_weather = FakeSiteWeather(None)
+    assert eng.clock_text(time.mktime((2026, 12, 17, 15, 0, 0, 0, 0, -1))) == "The time is 3 PM."
+    eng.settings["clock_style"] = "friendly"
+    eng.site_weather = FakeSiteWeather({"temp": 20, "wind": "calm"})
+    assert eng.clock_text(time.mktime((2026, 12, 17, 12, 0, 0, 0, 0, -1))) == \
+        "Good afternoon! It's noon. On Blackstrap Hill it's 20 degrees, and the wind is calm."
+
+
+def test_clock_plays_once_an_hour_when_quiet(make):  # noqa: F811
+    eng = make()
+    eng.site_weather = FakeSiteWeather({"temp": 28, "sky": "clear"})
+    eng.settings.update(clock=True, clock_windows=[["00:00", "24:00"]])
+    top = time.mktime(time.localtime()[:4] + (2, 0, 0, 0, -1))      # two minutes past this hour
+    eng._clock["hour"] = ""
+    assert eng.maybe_clock(top, wait=False) and eng.ami.played[-1] == "reply"
+    assert not eng.maybe_clock(top + 60, wait=False)                  # once an hour
+    eng._clock["hour"] = ""
+    late = time.mktime(time.localtime()[:4] + (30, 0, 0, 0, -1))
+    assert not eng.maybe_clock(late, wait=False)                      # too late in the hour: skipped
+    assert eng._clock["hour"] == time.strftime("%Y%m%d%H", time.localtime(late))
+
+
+def test_clock_waits_for_quiet_and_respects_switch_and_hours(make):  # noqa: F811
+    eng = make()
+    eng.site_weather = FakeSiteWeather(None)
+    top = time.mktime(time.localtime()[:4] + (1, 0, 0, 0, -1))
+    eng._clock["hour"] = ""
+    assert not eng.maybe_clock(top, wait=False)                       # off by default
+    eng.settings.update(clock=True, clock_windows=[["00:00", "24:00"]])
+    eng.recs.append({"t": top - 20, "secs_rx": 5})                    # someone was just talking
+    assert not eng.maybe_clock(top, wait=False)
+    eng.recs.append({"t": top - 20, "secs_rx": 5, "machine": True})   # the Morse ID doesn't count
+    eng.recs[-2]["t"] = top - 300
+    assert eng.maybe_clock(top, wait=False)
+    h = time.localtime(top).tm_hour
+    eng._clock["hour"] = ""
+    eng.settings["clock_windows"] = [[f"{(h + 1) % 24:02d}:00", f"{(h + 2) % 24:02d}:00"]]
+    assert not eng.maybe_clock(top, wait=False)                       # outside its hours
+    eng.clock_now()
+    eng.conv["played"] = 0.0                                          # (the play above, in real time)
+    assert eng.maybe_clock(top, wait=False)                           # "play now" works any time
+
+
+def test_clock_settings_and_page(make):  # noqa: F811
+    eng = make()
+    eng.update_settings({"clock": True, "clock_style": "terse", "clock_windows": [["08:00", "20:00"]]})
+    assert eng.settings["clock"] is True and eng.settings["clock_style"] == "terse"
+    from irisrf.web.page import PAGE
+    for k in ("clock", "clock_style", "clock_from", "clock_until", "clock_play"):
+        assert f'id="{k}"' in PAGE
+
+
+def test_observation_parts():
+    from irisrf.weather import observation
+    p = {"temperature": {"value": -2.2}, "textDescription": "Clear", "windSpeed": {"value": 12.9},
+         "windDirection": {"value": 270}}
+    assert observation(p) == {"temp": 28, "sky": "clear", "wind": "west wind 8 miles per hour"}
+    assert observation({"windSpeed": {"value": 2}})["wind"] == "calm"

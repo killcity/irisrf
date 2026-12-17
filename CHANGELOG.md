@@ -5,6 +5,17 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.34] - 2026-12-17
+
+### Added
+- The talking clock ([clock] in the config; a "Talking clock" card on the Announcements tab with its switch, its
+  hours, its wording and "Play it on the air now"). Off by default. Near the top of the hour, when nothing has been
+  heard for a minute (the repeater's Morse ID doesn't count), it says the time and the weather at the repeater site
+  right now from the nearest NWS station, plus any warning, watch or advisory in effect, then the station ID. If no
+  quiet moment comes within 10 minutes of the hour, that hour is skipped. Two wordings: friendly ("Good morning!
+  It's ten o'clock in the morning. On Blackstrap Hill it's 28 degrees and clear, with a west wind at 8 miles per
+  hour.") and classic ("The time is 10 AM. Blackstrap Hill: 28 degrees, clear, west wind 8 miles per hour.").
+
 ## [0.1.33] - 2026-12-17
 
 ### Added

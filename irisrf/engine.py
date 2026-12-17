@@ -62,7 +62,7 @@ SETTING_LIMITS = {"tx_gain": (1.0, 2.5), "threshold": (0.05, 0.95), "context_s":
                   "rate_max": (1, 20), "max_reply_s": (10, 60), "announce_every_min": (15, 720),
                   "announce_quiet_min": (3, 60), "chime_gap_min": (15, 480)}
 BOOL_SETTINGS = ("enabled", "ack", "thinking", "announce", "announce_weather", "demo_capture", "wake_capture",
-                 "chime_questions", "chime_corrections", "chime_mentions")
+                 "chime_questions", "chime_corrections", "chime_mentions", "clock")
 CHIME_KINDS = ("questions", "corrections", "mentions")
 HHMM = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 CALLSIGN = re.compile(r"[A-Z0-9]{1,3}\d[A-Z0-9]{0,4}[A-Z](/[A-Z0-9]{1,4})?")
@@ -180,7 +180,9 @@ class Engine:
                          "demo_capture": cfg.capture.demo, "wake_capture": cfg.capture.wake,
                          "auto_on_at": 0.0,
                          "chime_questions": cfg.chime.questions, "chime_corrections": cfg.chime.corrections,
-                         "chime_mentions": cfg.chime.mentions, "chime_gap_min": cfg.chime.gap_min}   # set by the overnight guard's tripwire: when it switches itself back on
+                         "chime_mentions": cfg.chime.mentions, "chime_gap_min": cfg.chime.gap_min,
+                         "clock": cfg.clock.enabled, "clock_style": cfg.clock.style,
+                         "clock_windows": [list(w) for w in cfg.clock.windows]}   # set by the overnight guard's tripwire: when it switches itself back on
         self._announce = {"last": time.time(), "played": None, "force": False}   # not right after a (re)start
         from .weather import SiteWeather, parse_coords
         xy = parse_coords(st.coords)
@@ -191,7 +193,8 @@ class Engine:
         self.answered: list[float] = []
         self._limit_said = 0.0
         self._call_asked = 0.0             # when it last asked for a callsign (overnight guard)
-        self._chime = {"last": 0.0, "checked": 0.0}   # the last chime-in, the last check with the AI
+        self._chime = {"last": 0.0, "checked": 0.0}
+        self._clock = {"hour": time.strftime("%Y%m%d%H"), "force": False, "busy": False}   # not right after a (re)start   # the last chime-in, the last check with the AI
         self._last_rx = 0.0                 # when the latest transmission started (a chime-in waits for silence)
         self._hits: list[float] = []        # filter hits inside the guard's windows (the tripwire)
         self._woke: set[str] = set()        # transmissions the wake model took (the rescue skips them)
@@ -645,6 +648,103 @@ class Engine:
         self.log(f"CHIME-IN ({kind}): heard {heard!r}  said {text!r}  ({secs:.1f}s)")
         self.record(rec)
 
+    # ---------------------------------------------------------------- the talking clock
+    def clock_text(self, now: float | None = None) -> str:
+        """ "Good morning! It's ten o'clock. On Blackstrap Hill it's 28 degrees and clear, with a west wind at 8 miles
+        per hour." (friendly) or "The time is 10 AM. Blackstrap Hill: 28 degrees, clear, west wind 8 miles per hour."
+        (terse). The weather part is left out when it can't be had."""
+        lt = time.localtime(time.time() if now is None else now)
+        h, m = lt.tm_hour, lt.tm_min
+        terse = self.settings.get("clock_style") == "terse"
+        sw = getattr(self, "site_weather", None)
+        w = sw.current() if sw is not None else None
+        alerts = sw.alerts() if sw is not None else []
+        place = (sw.place if sw is not None else "") or "the repeater site"
+        if terse:
+            text = f"The time is {h % 12 or 12}{'' if m == 0 else f':{m:02d}'} {'AM' if h < 12 else 'PM'}."
+            if w:
+                parts = [f"{w['temp']} degrees" if "temp" in w else "", w.get("sky", ""),
+                         w.get("wind", "")]
+                parts = [p for p in parts if p]
+                if parts:
+                    text += f" {place[0].upper() + place[1:]}: " + ", ".join(parts) + "."
+        else:
+            greet = "Good morning" if 4 <= h < 12 else "Good afternoon" if 12 <= h < 17 else "Good evening"
+            if (h, m) in ((0, 0), (12, 0)):
+                said = "midnight" if h == 0 else "noon"
+            else:
+                said = spoken_time(f"{h:02d}:{m:02d}")
+                if m == 0:
+                    said = said.replace(" in the", " o'clock in the").replace(" at night", " o'clock at night")
+            text = f"{greet}! It's {said}."
+            if w and ("temp" in w or "sky" in w):
+                bits = []
+                if "temp" in w:
+                    bits.append(f"{w['temp']} degrees")
+                if w.get("sky"):
+                    bits.append(w["sky"])
+                text += f" On {place} it's " + " and ".join(bits)
+                if w.get("wind") == "calm":
+                    text += ", and the wind is calm."
+                elif w.get("wind"):
+                    text += ", with a " + w["wind"].replace("wind ", "wind at ") + "."
+                else:
+                    text += "."
+        for a in alerts:
+            text += f" A {a} is in effect."
+        return text
+
+    def clock_now(self) -> dict:
+        self._clock["force"] = True
+        self.log("talking clock requested from the web page: plays at the next quiet moment")
+        return {"ok": True}
+
+    def maybe_clock(self, now: float | None = None, wait: bool = True) -> bool:
+        """Near the top of the hour, inside the clock's hours, when the frequency is quiet: the time and the weather.
+        Returns True if it started."""
+        now = time.time() if now is None else now
+        st, c = self.settings, self._clock
+        if c["busy"]:
+            return False
+        force = c["force"]
+        hour = time.strftime("%Y%m%d%H", time.localtime(now))
+        if not force:
+            if (not st.get("clock") or self.off() or not self.on_air(now) or c["hour"] == hour
+                    or window_end(st.get("clock_windows"), [0, 1, 2, 3, 4, 5, 6], now) is None):
+                return False
+            if time.localtime(now).tm_min >= self.cfg.clock.max_late_min:
+                c["hour"] = hour
+                self.log("talking clock: no quiet moment near the top of the hour: skipped")
+                return False
+        last_rx = max([r.get("t", 0) + r.get("secs_rx", 0) for r in self.recs[-20:] if not r.get("machine")] or [0])
+        if (now - last_rx < self.cfg.clock.quiet_s or self._rx_busy() or now < self.conv["until"]
+                or now < self.conv["played"] + 30):
+            return False
+        if not force:
+            c["hour"] = hour
+        c.update(force=False, busy=True)
+        if wait:
+            threading.Thread(target=self._clock_play, daemon=True).start()
+        else:
+            self._clock_play()
+        return True
+
+    def _clock_play(self) -> None:
+        try:
+            text = self.clock_text()
+            x = self.backend.speak(text)
+            write_wav(self._play("clock.wav"), x)
+            if self._rx_busy():
+                self.log("talking clock: someone keyed up: dropped")
+                return
+            secs = self.transmit(read_wav(self._play("clock.wav"))[0])
+            self.conv["played"] = time.time() + secs + 1.0
+            self.log(f"talking clock on the air ({secs:.1f}s): {text!r}")
+        except Exception as e:
+            self.log("talking clock failed:", repr(e)[:120])
+        finally:
+            self._clock["busy"] = False
+
     def rescue(self, key: str, text: str, wav: bytes) -> None:
         """The background transcript has the assistant's name but the wake model missed it: answer it now."""
         if key in self._woke or not self.called_exact.search(text or "") or self.off() or not self.on_air():
@@ -856,7 +956,9 @@ class Engine:
                 if t and not re.fullmatch(r"[A-Za-z0-9-]{8,64}", t):
                     raise ValueError("bad team ID")
                 new[k] = t
-            elif k == "on_air_windows":
+            elif k == "clock_style":
+                new[k] = "terse" if v == "terse" else "friendly"
+            elif k in ("on_air_windows", "clock_windows"):
                 ws = []
                 for w in list(v)[:6]:
                     a, b = str(w[0]), str(w[1])
@@ -1161,6 +1263,7 @@ class Engine:
                     self.log("error on", key, repr(ex)[:300])
             archive.cleanup(cfg.node.archive_dir, cfg.node.keep_recordings_s, self.log)
             self.maybe_announce()
+            self.maybe_clock()
             self.backend.keep_ready()
             if once:
                 return
