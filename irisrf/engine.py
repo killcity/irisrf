@@ -44,7 +44,7 @@ from .audio import (
 )
 from .backends import AskContext, Backend, make_backend, make_transcriber
 from .config import Config, secret
-from .tracker import Tracker, Verifier
+from .tracker import Tracker, Verifier, find_calls
 
 HOLD_S = 1.0          # length of each silent hold clip
 LOG_MAX_BYTES = 5_000_000
@@ -70,6 +70,25 @@ WAKECAP_LABELS = ("wake", "missed", "false_wake", "near_miss", "unverified")
 
 def _slug(s: str) -> str:
     return re.sub(r"[^a-z0-9_-]+", "_", s.lower())[:40]
+
+
+def window_end(windows, days, now: float) -> float | None:
+    """When the time window that ``now`` is in ends (a timestamp), or None outside them all. Windows are local
+    "HH:MM" pairs and may run past midnight (the early-morning part belongs to the day it started); "24:00" is
+    midnight at the end of the day."""
+    lt = time.localtime(now)
+    m = lt.tm_hour * 60 + lt.tm_min
+    midnight = time.mktime(lt[:3] + (0, 0, 0, 0, 0, -1))
+    nxt = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday + 1, 0, 0, 0, 0, 0, -1))
+    for a, b in windows or []:
+        s0, e0 = int(a[:2]) * 60 + int(a[3:]), int(b[:2]) * 60 + int(b[3:])
+        if s0 < e0 and s0 <= m < e0 and lt.tm_wday in days:
+            return midnight + e0 * 60 if e0 < 1440 else nxt
+        if s0 > e0 and m >= s0 and lt.tm_wday in days:
+            return time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday + 1, e0 // 60, e0 % 60, 0, 0, 0, -1))
+        if s0 > e0 and m < e0 and (lt.tm_wday - 1) % 7 in days:
+            return midnight + e0 * 60
+    return None
 
 
 class Engine:
@@ -140,7 +159,8 @@ class Engine:
                          "on_air_windows": [list(w) for w in cfg.on_air.windows], "on_air_days": list(cfg.on_air.days),
                          "station_call": st.callsign.upper(), "owner_call": (st.licensee or st.callsign).upper(),
                          "owner_name": st.operator_name, "xai_team_id": cfg.usage.xai_team_id,
-                         "demo_capture": cfg.capture.demo, "wake_capture": cfg.capture.wake}
+                         "demo_capture": cfg.capture.demo, "wake_capture": cfg.capture.wake,
+                         "auto_on_at": 0.0}   # set by the overnight guard's tripwire: when it switches itself back on
         self._announce = {"last": time.time(), "played": None, "force": False}   # not right after a (re)start
         from .weather import SiteWeather, parse_coords
         xy = parse_coords(st.coords)
@@ -150,6 +170,8 @@ class Engine:
         self._wcap: dict[str, tuple] = {}   # transmissions waiting for their wake capture label
         self.answered: list[float] = []
         self._limit_said = 0.0
+        self._call_asked = 0.0             # when it last asked for a callsign (overnight guard)
+        self._hits: list[float] = []        # filter hits inside the guard's windows (the tripwire)
         self._woke: set[str] = set()        # transmissions the wake model took (the rescue skips them)
         self._answering: set[str] = set()   # transmissions already being answered: at most once each
         self._answer_lock = threading.Lock()
@@ -171,6 +193,7 @@ class Engine:
         if transcriber is None and start_threads:
             transcriber = make_transcriber(cfg, self.backend)
         verifier = Verifier(cfg.data("callsigns-checked.json"), log=self.log) if cfg.tracker.verify else None
+        self.verifier = verifier
         self.tracker = Tracker(transcriber, cfg.data("calls.jsonl"), self.log, on_text=self.rescue,
                                workers=cfg.tracker.workers, min_s=cfg.tracker.min_s,
                                verifier=verifier) if transcriber else None
@@ -327,7 +350,73 @@ class Engine:
         return os.path.exists(self.cfg.data("OFF"))
 
     def off(self) -> bool:
-        return self.off_switch() or not self.settings["enabled"]
+        st = self.settings
+        if not st["enabled"] and st.get("auto_on_at") and time.time() >= st["auto_on_at"]:
+            st.update(enabled=True, auto_on_at=0.0)   # the tripwire's time is up
+            self.save_settings()
+            self.log("overnight guard: the tripwire's time is up: switched back on")
+        return self.off_switch() or not st["enabled"]
+
+    # ---------------------------------------------------------------- the overnight guard
+    def guarded(self, now: float | None = None) -> float | None:
+        """Inside one of the guard's windows: when it ends; else None."""
+        g = self.cfg.guard
+        return window_end(g.windows, g.days, time.time() if now is None else now) if g.windows else None
+
+    def _filter_hit(self, rec: dict) -> None:
+        """A filter hit (profanity, repeat-after-me...). Inside the guard's windows, enough of them close together
+        switch it off until the window ends (the web page's switch turns it back on sooner)."""
+        g, now = self.cfg.guard, time.time()
+        end = self.guarded(now)
+        if not g.trip_hits or end is None:
+            return
+        self._hits = [h for h in self._hits if now - h < g.trip_min * 60] + [now]
+        if len(self._hits) < g.trip_hits:
+            return
+        self._hits = []
+        self.settings.update(enabled=False, auto_on_at=round(end))
+        self.save_settings()
+        rec["tripped"] = True
+        self.log(f"TRIPWIRE: {g.trip_hits} filter hits in {g.trip_min:.0f} min: switched off until "
+                 f"{time.strftime('%a %H:%M', time.localtime(end))} (or until switched back on from the web page)")
+
+    def _licensed(self, heard: str, follow: bool, rec: dict) -> bool:
+        """Inside the guard's windows (callsign on): the question must carry a licensed callsign; a follow-up in a
+        conversation opened with one counts. Otherwise it asks for one (at most every 10 minutes) and stays quiet."""
+        g, conv = self.cfg.guard, self.conv
+        if not g.callsign or self.guarded() is None:
+            return True
+        if follow and conv.get("call"):
+            return True
+        conv["call"] = None
+        calls = list(dict.fromkeys(c for c, _ in find_calls(heard)[0]))
+        unchecked = None
+        for c in calls:
+            ok = self.verifier.check(c) if self.verifier is not None else True
+            if ok:
+                conv["call"] = rec["call"] = c
+                return True
+            if ok is None:
+                unchecked = c
+        if unchecked:   # the license data couldn't be reached: don't hold it against them
+            conv["call"] = rec["call"] = unchecked
+            self.log(f"overnight guard: couldn't check {unchecked} (license data unreachable): answered")
+            return True
+        rec["result"] = "no callsign"
+        self.log(f"overnight guard: no licensed callsign in the question ({', '.join(calls) or 'none heard'}): "
+                 "not answered")
+        now = time.time()
+        if now - self._call_asked > 600:
+            self._call_asked = now
+            try:
+                f = self.spoken_clip("callsign", "Overnight I answer licensed stations only. Please key up again "
+                                     "with your callsign and your question.")
+                y, _ = read_wav(self._play(f))
+                self.transmit(y)
+                self.log("asked for a callsign")
+            except Exception as e:
+                self.log("couldn't ask for a callsign:", repr(e)[:100])
+        return False
 
     def handle(self, paths: list[str], key: str) -> None:
         """One received transmission. Its record (no words kept unless the assistant was asked) goes to the activity
@@ -466,7 +555,10 @@ class Engine:
     def _rate_limited(self, rec: dict, follow: bool = False) -> bool:
         lim, now = self.cfg.limits, time.time()
         recent = [a for a in self.answered if now - a < lim.rate_window_s]
-        too_many = len(recent) >= int(self.settings["rate_max"])
+        rate_max = int(self.settings["rate_max"])
+        if self.cfg.guard.rate_max > 0 and self.guarded(now) is not None:   # overnight: the guard's (lower) limit
+            rate_max = min(rate_max, int(self.cfg.guard.rate_max))
+        too_many = len(recent) >= rate_max
         too_soon = not follow and bool(recent) and now - recent[-1] < lim.rate_gap_s   # conversation replies may be quick
         if not too_many and not too_soon:
             return False
@@ -561,10 +653,15 @@ class Engine:
         if safety.question_refused(heard):
             rec["result"] = "refused (question)"
             self.log("question refused by the filter (profanity, repeat-after-me or rule-breaking request)")
+            self._filter_hit(rec)
             return
         if safety.answer_refused(text) or not len(audio):
             rec["result"] = "refused (answer)"
             self.log("answer refused by the filter (profanity, a web address or phone number) or empty")
+            if safety.BAD.search(text):
+                self._filter_hit(rec)
+            return
+        if not self._licensed(heard, follow, rec):
             return
         max_s = float(self.settings["max_reply_s"])
         if len(audio) > max_s * RATE:
@@ -613,7 +710,10 @@ class Engine:
             self.log(f"{prov} usage key {'saved' if key else 'removed'} from the web page")
         if keys:
             self.provider_meter.refresh_soon()
+        d.pop("auto_on_at", None)   # only the tripwire sets it
         new = dict(self.settings)
+        if "enabled" in d:
+            new["auto_on_at"] = 0.0   # switched on or off by hand: the tripwire's timer no longer applies
         for k, v in d.items():
             if k not in new:
                 continue
@@ -675,12 +775,17 @@ class Engine:
                 self.settings.update(old)
                 self.apply_settings()
                 raise
-        with open(self.cfg.data("settings.json"), "w") as f:
-            json.dump(self.settings, f, indent=1)
+        self.save_settings()
         changed = {k: v for k, v in self.settings.items() if old.get(k) != v}
         if changed:
             self.log("settings changed from the web page:", changed)
         return {"settings": self.settings}
+
+    def save_settings(self) -> None:
+        p = self.cfg.data("settings.json")
+        with open(p + ".tmp", "w") as f:
+            json.dump(self.settings, f, indent=1)
+        os.replace(p + ".tmp", p)
 
     def load_settings(self) -> None:
         p = self.cfg.data("settings.json")
@@ -796,15 +901,8 @@ class Engine:
         """Inside the on-air hours: on one of the chosen days and inside one of the time windows (a window may run
         past midnight; its early-morning part belongs to the day it started). Answering and self-introductions only
         happen then."""
-        lt = time.localtime(time.time() if now is None else now)
-        m, days = lt.tm_hour * 60 + lt.tm_min, self.settings.get("on_air_days") or []
-        for a, b in self.settings.get("on_air_windows") or []:
-            s0, e0 = int(a[:2]) * 60 + int(a[3:]), int(b[:2]) * 60 + int(b[3:])
-            if s0 < e0 and s0 <= m < e0 and lt.tm_wday in days:
-                return True
-            if s0 > e0 and ((m >= s0 and lt.tm_wday in days) or (m < e0 and (lt.tm_wday - 1) % 7 in days)):
-                return True
-        return False
+        return window_end(self.settings.get("on_air_windows"), self.settings.get("on_air_days") or [],
+                          time.time() if now is None else now) is not None
 
     def announce_in_schedule(self, now: float | None = None) -> bool:
         """Self-introductions follow the on-air hours (one schedule)."""

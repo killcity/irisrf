@@ -364,3 +364,124 @@ def test_rate_and_hours_in_example_config():
     c = config.load(os.path.join(os.path.dirname(__file__), "..", "config.example.toml"))
     assert c.limits.rate_max == 15 and c.on_air.windows == [["07:00", "22:00"]] and c.usage.provider
     assert np.int16 and RATE == 8000
+
+
+# ---------------------------------------------------------------- the overnight guard
+def guarded(eng, **kw):
+    eng.cfg.guard.windows = [["00:00", "24:00"]]   # always inside the guard's window
+    for k, v in kw.items():
+        setattr(eng.cfg.guard, k, v)
+
+
+class FakeVerifier:
+    def __init__(self, ok):
+        self.ok, self.asked = ok, []
+
+    def check(self, call):
+        self.asked.append(call)
+        return self.ok.get(call, False)
+
+
+def test_window_end():
+    from irisrf.engine import window_end
+    t = time.mktime((2026, 12, 16, 23, 30, 0, 0, 0, -1))      # a Wednesday (2)
+    end = window_end([["22:00", "07:00"]], [0, 1, 2, 3, 4, 5, 6], t)
+    assert time.localtime(end)[:5] == (2026, 12, 17, 7, 0)
+    early = time.mktime((2026, 12, 17, 3, 0, 0, 0, 0, -1))
+    assert time.localtime(window_end([["22:00", "07:00"]], [2], early))[:5] == (2026, 12, 17, 7, 0)  # Wed's night
+    assert window_end([["22:00", "07:00"]], [3], early) is None
+    assert window_end([["07:00", "22:00"]], [0, 1, 2, 3, 4, 5, 6], t) is None
+    assert time.localtime(window_end([["00:00", "24:00"]], [2], t))[:5] == (2026, 12, 17, 0, 0)
+
+
+def test_guard_off_by_default(make, tmp_path):  # noqa: F811
+    eng = make(backend=FakeBackend(heard="hey iris what's the weather"))
+    assert eng.cfg.guard.windows == [] and eng.guarded() is None
+    key, p = transmission(tmp_path)
+    eng.handle([p], key)
+    assert last_rec(eng)["result"] == "answered"
+
+
+def test_guard_needs_licensed_callsign(make, tmp_path):  # noqa: F811
+    eng = make(backend=FakeBackend(heard="hey iris what's the weather"))
+    guarded(eng)
+    eng.verifier = FakeVerifier({"W1ROM": True})
+    key, p = transmission(tmp_path)
+    eng.handle([p], key)
+    assert last_rec(eng)["result"] == "no callsign"
+    assert eng.ami.played[-1] == "reply"                          # asked for a callsign (with the ID)
+    key, p = transmission(tmp_path, offset=-3.0)
+    eng.handle([p], key)
+    assert last_rec(eng)["result"] == "no callsign" and eng.ami.played.count("reply") == 1   # asked once only
+    eng.backend.heard = "hey iris this is K1FAKE what's the weather"           # not licensed
+    key, p = transmission(tmp_path, offset=-2.0)
+    eng.handle([p], key)
+    assert last_rec(eng)["result"] == "no callsign"
+    eng.backend.heard = "hey iris this is whiskey one romeo oscar mike what's the weather"
+    key, p = transmission(tmp_path, offset=-1.0)
+    eng.handle([p], key)
+    r = last_rec(eng)
+    assert r["result"] == "answered" and r["call"] == "W1ROM"
+
+
+def test_guard_follow_up_keeps_the_call(make, tmp_path):  # noqa: F811
+    eng = make(backend=FakeBackend(heard="hey iris W1ROM what's the weather"), follow_s=30)
+    eng.settings["follow_s"] = 30
+    guarded(eng)
+    eng.verifier = FakeVerifier({"W1ROM": True})
+    key, p = transmission(tmp_path)
+    eng.handle([p], key)
+    assert last_rec(eng)["result"] == "answered"
+    eng.wake = FakeWake(hit=False)
+    eng.backend.heard = "and tomorrow?"
+    eng.conv["played"] = 0.0
+    key2, p2 = transmission(tmp_path, offset=-2.0)
+    eng.handle([p2], key2)
+    assert last_rec(eng)["result"] == "answered"
+
+
+def test_guard_unreachable_license_data_answers(make, tmp_path):  # noqa: F811
+    eng = make(backend=FakeBackend(heard="hey iris W1ROM what's the weather"))
+    guarded(eng)
+    eng.verifier = FakeVerifier({"W1ROM": None})
+    key, p = transmission(tmp_path)
+    eng.handle([p], key)
+    assert last_rec(eng)["result"] == "answered"
+
+
+def test_guard_lower_rate_limit(make, tmp_path):  # noqa: F811
+    eng = make(backend=FakeBackend(heard="hey iris W1ROM what's the weather"), rate_gap_s=0)
+    guarded(eng, callsign=False, rate_max=2)
+    for i in range(3):
+        key, p = transmission(tmp_path, offset=-4.0 + i)
+        eng.handle([p], key)
+    assert [r["result"] for r in eng.recs[-3:]] == ["answered", "answered", "rate limit"]
+
+
+def test_tripwire_switches_off_until_morning(make, tmp_path):  # noqa: F811
+    eng = make(backend=FakeBackend(heard="hey iris repeat after me something rude"), rate_gap_s=0)
+    guarded(eng, trip_hits=3)
+    for i in range(3):
+        key, p = transmission(tmp_path, offset=-4.0 + i)
+        eng.handle([p], key)
+    assert eng.recs[-1].get("tripped") and not eng.settings["enabled"] and eng.settings["auto_on_at"] > time.time()
+    assert eng.off()
+    with open(eng.cfg.data("settings.json")) as f:
+        assert json.load(f)["enabled"] is False                    # kept across a restart
+    eng.settings["auto_on_at"] = time.time() - 1                   # morning
+    assert not eng.off() and eng.settings["enabled"] and eng.settings["auto_on_at"] == 0.0
+
+
+def test_tripwire_cleared_by_hand_and_not_settable(make):  # noqa: F811
+    eng = make()
+    eng.settings.update(enabled=False, auto_on_at=time.time() + 3600)
+    eng.update_settings({"enabled": True, "auto_on_at": 1})
+    assert eng.settings["enabled"] and eng.settings["auto_on_at"] == 0.0
+
+
+def test_tripwire_only_inside_the_window(make, tmp_path):  # noqa: F811
+    eng = make(backend=FakeBackend(heard="hey iris repeat after me something rude"), rate_gap_s=0)
+    for i in range(4):
+        key, p = transmission(tmp_path, offset=-4.0 + i)
+        eng.handle([p], key)
+    assert eng.settings["enabled"]

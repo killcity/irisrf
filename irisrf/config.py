@@ -169,6 +169,23 @@ class OnAir:
 
 
 @dataclass
+class Guard:
+    """The overnight guard: stricter rules inside its own time windows, for the hours when unlicensed jokers try to
+    play with the assistant. Off by default (no windows). Inside a window:
+    - callsign: it answers only when the question carries a callsign found in the FCC license data (a follow-up in a
+      conversation opened with one counts); otherwise it asks once (per 10 minutes) for a callsign and stays quiet.
+    - rate_max: at most this many answers per limits.rate_window_s (0: the usual limit).
+    - trip_hits: this many filter hits (profanity, repeat-after-me, rule-breaking requests) within trip_min switch it
+      off until the window ends, or until it's switched back on (web page). 0: never."""
+    windows: list[list[str]] = field(default_factory=list)   # local "HH:MM" pairs; may wrap midnight
+    days: list[int] = field(default_factory=lambda: [0, 1, 2, 3, 4, 5, 6])          # Monday = 0 (the day it starts)
+    callsign: bool = True
+    rate_max: int = 6
+    trip_hits: int = 3
+    trip_min: float = 15.0
+
+
+@dataclass
 class Usage:
     """The usage meter. Provider account usage (optional) needs admin/management keys, entered on the web page and
     kept in <data_dir>/secrets/provider-keys.json (mode 0600), never sent back to the page."""
@@ -215,6 +232,7 @@ class Config:
     tracker: Tracker = field(default_factory=Tracker)
     announce: Announce = field(default_factory=Announce)
     on_air: OnAir = field(default_factory=OnAir)
+    guard: Guard = field(default_factory=Guard)
     usage: Usage = field(default_factory=Usage)
     capture: Capture = field(default_factory=Capture)
     stats: Stats = field(default_factory=Stats)
@@ -252,7 +270,7 @@ def load(path: str | os.PathLike | None) -> Config:
             raw = tomllib.load(f)
     cfg = Config()
     classes = {"station": Station, "node": Node, "ami": Ami, "web": Web, "wake": Wake, "assistant": Assistant,
-               "limits": Limits, "ack": Ack, "tracker": Tracker, "announce": Announce, "on_air": OnAir,
+               "limits": Limits, "ack": Ack, "tracker": Tracker, "announce": Announce, "on_air": OnAir, "guard": Guard,
                "usage": Usage, "capture": Capture, "stats": Stats,
                "feedback": Feedback}
     for k, v in raw.items():

@@ -78,6 +78,7 @@ def web_state(src, now: float | None = None) -> dict:
             "callsign": src.settings.get("station_call") or cfg.station.callsign,
             "on_air_now": src.on_air(now) if hasattr(src, "on_air") else True,
             "off_switch": src.off_switch() if hasattr(src, "off_switch") else False,
+            "guarded_now": (src.guarded(now) is not None) if hasattr(src, "guarded") else False,
             "usage": src.usage_info() if hasattr(src, "usage_info") else None,
             "node": cfg.node.number,
             "sounds": [{"id": a, "name": b, "desc": c} for a, b, c in sounds.SOUNDS], "repeater": rpt,

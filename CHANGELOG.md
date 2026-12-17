@@ -5,6 +5,20 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.30] - 2026-12-16
+
+### Added
+- The overnight guard ([guard] in the config): stricter rules inside its own time windows, for the hours when
+  unlicensed jokers try to play with the assistant. Off unless windows are set. Inside a window:
+  - it answers only when the question carries a callsign found in the FCC license data (a follow-up in a conversation
+    opened with one counts). Otherwise it says once, "Overnight I answer licensed stations only. Please key up again
+    with your callsign and your question.", and then stays quiet (asked at most every 10 minutes). If the license data
+    can't be reached, the callsign is given the benefit of the doubt.
+  - a lower rate limit (6 answers per rate window by default).
+  - a tripwire: 3 filter hits (profanity, repeat-after-me, rule-breaking requests) within 15 minutes switch it off
+    until the window ends. The web page says so, and its switch turns it back on sooner.
+- On the web page: "(overnight guard on)" while inside a guard window.
+
 ## [0.1.29] - 2026-12-15
 
 ### Fixed

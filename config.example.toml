@@ -95,6 +95,14 @@ sound = "chirp"                        # chirp, morse_r, quindar, scifi, robot, 
 windows = [["07:00", "22:00"]]         # local times; a window may run past midnight (["22:00", "02:00"])
 days = [0, 1, 2, 3, 4, 5, 6]           # Monday = 0
 
+[guard]                                # the overnight guard: stricter rules inside these windows (off without windows)
+windows = []                           # e.g. [["22:00", "07:00"]]: local times, may run past midnight
+days = [0, 1, 2, 3, 4, 5, 6]           # Monday = 0 (the day a window starts)
+callsign = true                        # answer only questions that carry a licensed callsign (FCC data)
+rate_max = 6                           # answers per [limits] rate_window_s inside the windows (0: the usual limit)
+trip_hits = 3                          # this many filter hits within trip_min switch it off until the window ends (0: never)
+trip_min = 15
+
 [announce]                             # self-introductions (inside the on-air hours); also changeable on the web page
 enabled = false
 every_min = 120

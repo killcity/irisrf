@@ -144,7 +144,7 @@ function render(){if(!S)return;const on=S.settings.enabled;
  if(op&&ADMIN_TABS.includes((location.hash||"").slice(1)))location.hash="live";
  for(const [c,v] of [["nm",S.name],["wp",S.wake_phrase],["cs",S.callsign]])document.querySelectorAll("."+c).forEach(e=>{if(e.textContent!==v)e.textContent=v});
  const live=on&&!S.off_switch&&S.on_air_now;$("status").className="pill "+(S.on_air?"air":live?"on":"off");
- $("statustext").textContent=S.on_air?"Transmitting":S.off_switch?"Off: the off switch is on":!on?"Off: not answering":!S.on_air_now?"Outside the on-air hours":"Listening for “"+S.wake_phrase+"”";
+ $("statustext").textContent=S.on_air?"Transmitting":S.off_switch?"Off: the off switch is on":!on&&S.settings.auto_on_at?"Off: tripwire (abuse overnight), back on "+new Date(S.settings.auto_on_at*1000).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}):!on?"Off: not answering":!S.on_air_now?"Outside the on-air hours":"Listening for “"+S.wake_phrase+"”"+(S.guarded_now?" (overnight guard on)":"");
  $("toggle").textContent=on?"Turn off":"Turn on";$("toggle").className="switch"+(on?"":" off");
  $("lastrx").textContent=S.last_rx?("Last heard "+S.last_rx):"";
  for(const k of ["q","a","f","r"])$("s_"+k).textContent=S.stats[k]||0;
