@@ -44,7 +44,7 @@ from .audio import (
 )
 from .backends import AskContext, Backend, make_backend, make_transcriber
 from .config import Config, secret
-from .tracker import Tracker, Verifier, find_calls
+from .tracker import Tracker, Verifier, _one_off, find_calls, sound_alikes
 
 HOLD_S = 1.0          # length of each silent hold clip
 LOG_MAX_BYTES = 5_000_000
@@ -193,6 +193,7 @@ class Engine:
         self.answered: list[float] = []
         self._limit_said = 0.0
         self._call_asked = 0.0             # when it last asked for a callsign (overnight guard)
+        self._call_again = 0.0             # when it last said a given callsign didn't check out
         self._chime = {"last": 0.0, "checked": 0.0}
         self._clock = {"hour": time.strftime("%Y%m%d%H"), "force": False, "busy": False}   # not right after a (re)start   # the last chime-in, the last check with the AI
         self._last_rx = 0.0                 # when the latest transmission started (a chime-in waits for silence)
@@ -405,9 +406,38 @@ class Engine:
         self.log(f"TRIPWIRE: {g.trip_hits} filter hits in {g.trip_min:.0f} min: switched off until "
                  f"{time.strftime('%a %H:%M', time.localtime(end))} (or until switched back on from the web page)")
 
+    def _guard_pending(self) -> bool:
+        return bool(self.cfg.guard.callsign and self.guarded() is not None and not self.conv.get("call"))
+
+    def recent_licensed(self) -> set[str]:
+        """Licensed calls heard on this node lately (cache only)."""
+        tr = getattr(self, "tracker", None)
+        return tr.licensed() if tr is not None and self.verifier is not None else set()
+
+    def _misheard(self, calls: list[str]) -> tuple[str, str, str] | None:
+        """(heard, licensed call, why) when an unlicensed call was most likely a mishearing: one character off a
+        licensed call heard here lately, else exactly one licensed sound-alike ("KP1EZW" -> "KB1EZW", 12-18)."""
+        recent = self.recent_licensed()
+        for c in calls:
+            near = sorted(x for x in recent if _one_off(c, x))
+            if len(near) == 1:
+                return c, near[0], "heard here lately"
+        if self.verifier is None:
+            return None
+        from concurrent.futures import ThreadPoolExecutor
+        for c in calls:
+            alts = sound_alikes(c)[:24]
+            with ThreadPoolExecutor(8) as ex:
+                ok = [a for a, v in zip(alts, ex.map(self.verifier.check, alts), strict=True) if v]
+            if len(ok) == 1:
+                return c, ok[0], "sounds alike"
+        return None
+
     def _licensed(self, heard: str, follow: bool, rec: dict) -> bool:
         """Inside the guard's windows (callsign on): the question must carry a licensed callsign; a follow-up in a
-        conversation opened with one counts. Otherwise it asks for one (at most every 10 minutes) and stays quiet."""
+        conversation opened with one counts. A call that doesn't check out is taken as a licensed one it was most likely
+        misheard from (see _misheard). Otherwise it asks for one (at most every 10 minutes), or, when they gave one
+        that didn't check out, asks them to say it again (at most every 2 minutes), and doesn't answer."""
         g, conv = self.cfg.guard, self.conv
         if not g.callsign or self.guarded() is None:
             return True
@@ -427,11 +457,26 @@ class Engine:
             conv["call"] = rec["call"] = unchecked
             self.log(f"overnight guard: couldn't check {unchecked} (license data unreachable): answered")
             return True
+        fixed = self._misheard(calls)
+        if fixed:
+            conv["call"] = rec["call"] = fixed[1]
+            self.log(f"overnight guard: heard {fixed[0]}, taken as {fixed[1]} ({fixed[2]}): answered")
+            return True
         rec["result"] = "no callsign"
         self.log(f"overnight guard: no licensed callsign in the question ({', '.join(calls) or 'none heard'}): "
                  "not answered")
         now = time.time()
-        if now - self._call_asked > 600:
+        if calls and now - self._call_again > 120:   # they gave one: say it didn't check out, don't go silent
+            self._call_again = self._call_asked = now
+            try:
+                f = self.spoken_clip("callsign_again", "I couldn't confirm that callsign. Please say it again, "
+                                     "slowly, with your question.")
+                y, _ = read_wav(self._play(f))
+                self.transmit(y)
+                self.log("asked for the callsign again")
+            except Exception as e:
+                self.log("couldn't ask for the callsign again:", repr(e)[:100])
+        elif not calls and now - self._call_asked > 600:
             self._call_asked = now
             try:
                 f = self.spoken_clip("callsign", "Overnight I answer licensed stations only. Please key up again "
@@ -827,7 +872,8 @@ class Engine:
             self.say_checking()
         ctx = AskContext(
             instructions=prompt.with_context(self.instructions(), conv["history"], follow),
-            followup=follow, on_slow=None if follow else checking,
+            # inside the overnight guard the question may yet be turned away: no "Checking on that" before it
+            followup=follow, on_slow=None if follow or self._guard_pending() else checking,
             on_heard=None if follow else (lambda: self.chirp(key)),
             # a follow-up gets the chirp and the bleeps once the reply is known to be for it (not SKIP)
             on_answering=(lambda: self.chirp(key)) if follow else None,

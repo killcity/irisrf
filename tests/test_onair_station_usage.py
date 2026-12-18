@@ -506,3 +506,44 @@ def test_overnight_introduction_says_the_rule_and_is_spaced_out(make):  # noqa: 
     assert eng.maybe_announce()
     eng.cfg.guard.callsign = False
     assert "licensed stations only" not in eng.announce_text()
+
+
+def test_guard_misheard_call_heard_here_lately(make, tmp_path):  # noqa: F811
+    eng = make(backend=FakeBackend(heard="K P 1 E Z W. hey iris what's the temperature in Cape Elizabeth"))
+    guarded(eng)
+    eng.verifier = FakeVerifier({"KB1EZW": True, "KC1EZW": True})
+    eng.recent_licensed = lambda: {"KB1EZW", "W1ROM"}
+    key, p = transmission(tmp_path)
+    eng.handle([p], key)
+    r = last_rec(eng)
+    assert r["result"] == "answered" and r["call"] == "KB1EZW"
+
+
+def test_guard_misheard_call_one_sound_alike(make, tmp_path):  # noqa: F811
+    eng = make(backend=FakeBackend(heard="hey iris this is W1ROB what's the weather"))   # misheard D as B
+    guarded(eng)
+    eng.verifier = FakeVerifier({"W1ROD": True})
+    key, p = transmission(tmp_path)
+    eng.handle([p], key)
+    r = last_rec(eng)
+    assert r["result"] == "answered" and r["call"] == "W1ROD"
+
+
+def test_guard_unconfirmed_call_is_asked_again_not_ignored(make, tmp_path):  # noqa: F811
+    eng = make(backend=FakeBackend(heard="hey iris what's the weather"))
+    guarded(eng)
+    eng.verifier = FakeVerifier({"KB1EZW": True, "KC1EZW": True})   # two sound-alikes: can't tell which
+    key, p = transmission(tmp_path, offset=-2.0)
+    eng.handle([p], key)
+    assert last_rec(eng)["result"] == "no callsign" and eng.ami.played.count("reply") == 1   # asked for one
+    eng.backend.heard = "K P 1 E Z W hey iris what's the weather"
+    key, p = transmission(tmp_path, offset=-1.0)
+    eng.handle([p], key)
+    assert last_rec(eng)["result"] == "no callsign" and eng.ami.played.count("reply") == 2   # say it again
+
+
+def test_sound_alikes():
+    from irisrf.tracker import sound_alikes
+    alts = sound_alikes("KP1EZW")
+    assert "KB1EZW" in alts and "KC1EZW" in alts and "KP1EZW" not in alts
+    assert all(a[2] == "1" for a in alts)

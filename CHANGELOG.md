@@ -5,6 +5,17 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.35] - 2026-12-18
+
+### Fixed
+- The overnight guard turned away a licensed station whose callsign the speech recognition misheard ("K P 1 E Z W"
+  for KB1EZW: B and P sound alike on the air). A callsign that doesn't check out is now taken as the licensed call
+  it was most likely misheard from: one character off a licensed call heard on the node lately, or else the only
+  licensed call one sound-alike letter away (B/C/D/E/G/P/T/V/Z, M/N, F/S/X, A/J/K, I/Y, Q/U).
+- When a station gives a callsign that still doesn't check out, it now asks them to say it again (at most every two
+  minutes) instead of staying silent until the ten-minute limit on asking for a callsign runs out.
+- Inside the overnight guard's hours it no longer says "Checking on that" before a question it may yet turn away.
+
 ## [0.1.34] - 2026-12-17
 
 ### Added

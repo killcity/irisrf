@@ -84,6 +84,19 @@ def speaker(text: str) -> tuple[str | None, list[str]]:
     return calls[-1][0], [x for x, _ in calls]
 
 
+SOUND_ALIKE = ("BCDEGPTVZ", "MN", "FSX", "AJK", "IY", "QU")   # letters that sound alike on the air ("bee"/"pee")
+
+
+def sound_alikes(call: str) -> list[str]:
+    """Valid callsigns one sound-alike letter away ("KP1EZW" -> "KB1EZW", "KC1EZW", ...)."""
+    out = []
+    for i, ch in enumerate(call):
+        for grp in SOUND_ALIKE:
+            if ch in grp:
+                out += [a for a in (call[:i] + x + call[i + 1:] for x in grp if x != ch) if CALL.match(a)]
+    return list(dict.fromkeys(out))
+
+
 def _one_off(a: str, b: str) -> bool:
     """One character different, added or missing ("KZ1NZD" / "KC1NZD", "WX1DW" / "WX1D")."""
     if len(a) == len(b):
@@ -169,6 +182,9 @@ class Tracker:
                 threading.Thread(target=self._run, daemon=True, name="tracker").start()
             if verifier is not None:
                 threading.Thread(target=self._check_history, daemon=True, name="callcheck").start()
+
+    def licensed(self, since_days: float = 30) -> set[str]:
+        return self._licensed(since_days)
 
     def _licensed(self, since_days: float = 30) -> set[str]:
         """Calls heard in the last 30 days that the license data has confirmed (cache only, no network)."""
