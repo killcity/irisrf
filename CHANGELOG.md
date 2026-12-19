@@ -5,6 +5,12 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.37] - 2026-12-19
+
+### Changed
+- A goodbye to Iris ends the conversation wherever it falls in the transmission, not only at the very end:
+  "Thanks, Iris. Goodbye. WX1D, I'll be here on the side" now closes it. "How do you say goodbye?" still doesn't.
+
 ## [0.1.36] - 2026-12-18
 
 ### Changed

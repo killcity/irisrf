@@ -60,7 +60,11 @@ def test_scores_scaled_to_each_models_threshold():
 # ---------------------------------------------------------------- goodbye / sleep aimed at the assistant
 @pytest.mark.parametrize("text,bye", [("Goodbye, Iris", True), ("thanks Iris, goodbye", True),
                                       ("hey iris thanks 73", True), ("thanks a lot", False),
-                                      ("see you Bob, bye", False), ("hey iris what does 73 mean", False)])
+                                      ("see you Bob, bye", False), ("hey iris what does 73 mean", False),
+                                      ("Alright. Thanks, Iris. Goodbye. WX1D, I'll be here for a few minutes on the side.", True),
+                                      ("thanks Iris, 73, I'll be on the side", True),
+                                      ("hey Iris, how do you say goodbye in French?", False),
+                                      ("Iris, what does bye mean in ham radio", False)])
 def test_bye_needs_the_name(text, bye):
     assert bool(safety.bye_regex(["iris"]).search(text)) is bye
 

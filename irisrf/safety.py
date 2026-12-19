@@ -108,10 +108,13 @@ def _names(aliases: list[str]) -> str:
 
 def bye_regex(aliases: list[str]) -> re.Pattern:
     """A goodbye aimed at the assistant ends conversation mode: "Goodbye, Iris", "73 Iris", or the name then a
-    goodbye at the very end ("thanks Iris, goodbye", "hey Iris, thanks, 73"). A plain "thanks" or a goodbye to another ham doesn't."""
+    goodbye closing a sentence ("thanks Iris, goodbye", "hey Iris, thanks, 73."). A plain "thanks" or a goodbye to another ham doesn't."""
     n = _names(aliases)
+    # 12-18 21:31: "Thanks, Iris. Goodbye. WX1D, I'll be here for a few minutes on the side." The goodbye closed a
+    # sentence, not the transmission: it counts too (but not "how do you say goodbye?").
     return re.compile(rf"\b(?:goodbye|good bye|bye|that'?s all|seventy[- ]three|73)\W{{0,3}}(?:{n})\b"
-                      rf"|\b(?:{n})\b[\w\s,'.!-]{{0,24}}?\b(?:good ?bye|bye|bye[- ]bye|that'?s all|seventy[- ]three|73)\W*$", re.I)
+                      rf"|\b(?:{n})\b[\w\s,'.!-]{{0,24}}?(?<!say )(?<!said )\b(?:good ?bye|bye|bye[- ]bye|that'?s all|"
+                      rf"seventy[- ]three|73)(?:\s*[.!,;]|\W*$)", re.I)
 
 
 def sleep_regex(aliases: list[str]) -> re.Pattern:
