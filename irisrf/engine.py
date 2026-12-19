@@ -74,6 +74,21 @@ def _slug(s: str) -> str:
     return re.sub(r"[^a-z0-9_-]+", "_", s.lower())[:40]
 
 
+ANNOUNCE_LATE_S = 90 * 60   # a set-time introduction waits this long at most for a quiet spell, then it's skipped
+
+
+def last_slot(times, now: float) -> float | None:
+    """The latest of today's (or yesterday's) local "HH:MM" times at or before ``now``, as a timestamp."""
+    lt = time.localtime(now)
+    best = None
+    for day in (0, -1):
+        for x in times:
+            t = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday + day, int(x[:2]), int(x[3:]), 0, 0, 0, -1))
+            if t <= now and (best is None or t > best):
+                best = t
+    return best
+
+
 def window_end(windows, days, now: float) -> float | None:
     """When the time window that ``now`` is in ends (a timestamp), or None outside them all. Windows are local
     "HH:MM" pairs and may run past midnight (the early-morning part belongs to the day it started); "24:00" is
@@ -175,6 +190,7 @@ class Engine:
                          "announce": cfg.announce.enabled, "announce_every_min": cfg.announce.every_min,
                          "announce_quiet_min": cfg.announce.quiet_min, "announce_greeting": cfg.announce.greeting,
                          "announce_role": cfg.assistant.role, "announce_weather": cfg.announce.weather,
+                         "announce_times": list(cfg.announce.times), "announce_text": cfg.announce.text,
                          "on_air_windows": [list(w) for w in cfg.on_air.windows], "on_air_days": list(cfg.on_air.days),
                          "station_call": st.callsign.upper(), "owner_call": (st.licensee or st.callsign).upper(),
                          "owner_name": st.operator_name, "xai_team_id": cfg.usage.xai_team_id,
@@ -1027,9 +1043,14 @@ class Engine:
                 new[k] = ws
             elif k == "on_air_days":
                 new[k] = sorted({int(d) for d in v if 0 <= int(d) <= 6})
-            elif k in ("announce_greeting", "announce_role"):
+            elif k == "announce_times":
+                ts = sorted({str(x) for x in list(v)[:6]})
+                if not all(HHMM.fullmatch(x) for x in ts):
+                    raise ValueError("times must be HH:MM")
+                new[k] = ts
+            elif k in ("announce_greeting", "announce_role", "announce_text"):
                 txt = re.sub(r"[\x00-\x1f]", " ", str(v)).strip()
-                if len(txt) > (300 if k == "announce_greeting" else 60):
+                if len(txt) > (60 if k == "announce_role" else 300):
                     raise ValueError("too long")
                 new[k] = txt
             elif k == "voice":
@@ -1166,6 +1187,9 @@ class Engine:
         st, a = self.settings, self.cfg.assistant
         phrase = self.cfg.wake.all_phrases()[-1]   # the newest phrase when there are several
         greet, role = str(st.get("announce_greeting") or "").strip(), str(st.get("announce_role") or "").strip()
+        own = str(st.get("announce_text") or "").strip()
+        if own:   # the operator's own words, whole ("This is the repeater bot. Say Hey Iris...")
+            return own.replace("{phrase}", phrase).replace("{name}", a.name)
         text = ((greet + " ") if greet else "") + (
             f"I'm {a.name}" + (f", {role}" if role else "") + f". To ask me something, key up and say {phrase}, then "
             "your question: weather, news, ham radio questions, callsign lookups and more.")
@@ -1231,11 +1255,19 @@ class Engine:
         st = self.settings
         if not st.get("announce") or self.off():
             return False
-        every = float(st["announce_every_min"])
-        if self.cfg.guard.announce_every_min > 0 and self.guarded(now) is not None:   # overnight: further apart
-            every = float(self.cfg.guard.announce_every_min)
-        if now - self._announce["last"] < every * 60 or not self.announce_in_schedule(now):
-            return False
+        times = st.get("announce_times") or []
+        if times:   # set times of day: once each, up to ANNOUNCE_LATE_S late if the frequency was busy
+            slot = last_slot(times, now)
+            if slot is None or now - slot > ANNOUNCE_LATE_S or self._announce["last"] >= slot:
+                return False
+            if not self.announce_in_schedule(now):
+                return False
+        else:
+            every = float(st["announce_every_min"])
+            if self.cfg.guard.announce_every_min > 0 and self.guarded(now) is not None:   # overnight: further apart
+                every = float(self.cfg.guard.announce_every_min)
+            if now - self._announce["last"] < every * 60 or not self.announce_in_schedule(now):
+                return False
         if now - max(last_rx, self.conv["played"]) < float(st["announce_quiet_min"]) * 60 or self._rx_busy():
             return False   # someone has been on recently: wait for a quiet spell
         return self._announce_play(now)

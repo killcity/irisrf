@@ -548,3 +548,36 @@ def test_observation_parts():
          "windDirection": {"value": 270}}
     assert observation(p) == {"temp": 28, "sky": "clear", "wind": "west wind 8 miles per hour"}
     assert observation({"windSpeed": {"value": 2}})["wind"] == "calm"
+
+
+def test_announce_at_set_times_once_each(make):  # noqa: F811
+    """12-19: three a day at set times, in the operator's own short words."""
+    eng = make()
+    eng.settings.update(announce=True, announce_quiet_min=10, announce_times=["07:30", "12:00", "18:00"],
+                        announce_text="This is the repeater bot. To ask a question, key up and say {phrase}, then your question.",
+                        on_air_windows=[["00:00", "24:00"]])
+    lt = time.localtime()
+    at = lambda h, m: time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, h, m, 0, 0, 0, -1))  # noqa: E731
+    eng._announce["last"] = at(7, 0)
+    eng.recs[:] = []
+    assert not eng.maybe_announce(at(7, 29))                 # before the time
+    assert eng.maybe_announce(at(7, 31))                     # at it
+    assert not eng.maybe_announce(at(8, 30))                 # once per time
+    eng.recs.append({"t": at(11, 59), "secs_rx": 600})       # busy from noon until 12:09
+    assert not eng.maybe_announce(at(12, 15))
+    assert eng.maybe_announce(at(12, 30))                    # late, after the quiet spell
+    assert not eng.maybe_announce(at(13, 45))
+    eng._announce["last"] = at(16, 0)
+    assert not eng.maybe_announce(at(19, 45))                # more than 90 min late: skipped
+    phrase = eng.cfg.wake.all_phrases()[-1]
+    assert eng.announce_text() == f"This is the repeater bot. To ask a question, key up and say {phrase}, then your question."
+
+
+def test_announce_times_and_text_validated(make):  # noqa: F811
+    eng = make()
+    eng.update_settings({"announce_times": ["18:00", "07:30", "07:30"], "announce_text": "  Hi.  "})
+    assert eng.settings["announce_times"] == ["07:30", "18:00"] and eng.settings["announce_text"] == "Hi."
+    with pytest.raises(ValueError):
+        eng.update_settings({"announce_times": ["7:30am"]})
+    eng.update_settings({"announce_text": ""})
+    assert eng.announce_text().startswith("I'm Iris")   # back to the built introduction

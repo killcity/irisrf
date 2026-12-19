@@ -159,6 +159,8 @@ class Announce:
     greeting: str = ""                 # opens the introduction, e.g. "Welcome to the Anytown repeater!"
     chime: bool = True                 # the acknowledgement sound first
     weather: bool = False              # end with the forecast at the repeater site (needs [station] coords)
+    times: list[str] = field(default_factory=list)   # local "HH:MM": once a day at each (then every_min is unused)
+    text: str = ""                     # the whole introduction, in place of the built one ({phrase} and {name} filled in)
 
 
 @dataclass

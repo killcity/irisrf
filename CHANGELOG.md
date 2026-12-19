@@ -5,6 +5,13 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.38] - 2026-12-19
+
+### Added
+- `[announce] times`: self-introductions at set local times of day (once each, up to 90 minutes late if the
+  frequency is busy) in place of the every-N-minutes spacing.
+- `[announce] text`: the whole introduction in your own words, with `{phrase}` and `{name}` filled in.
+
 ## [0.1.37] - 2026-12-19
 
 ### Changed

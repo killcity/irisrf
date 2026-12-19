@@ -127,6 +127,8 @@ quiet_min = 15                         # only after no one was heard for this ma
 greeting = ""                          # opens the introduction, e.g. "Welcome to the Anytown repeater!"
 chime = true                           # the acknowledgement sound first
 weather = false                        # end with the forecast at the repeater site: needs [station] coords (US only)
+times = []                             # e.g. ["07:30", "12:00", "18:00"]: once a day at each (every_min is then unused)
+text = ""                              # the whole introduction in your words, e.g. "This is the repeater bot. Say {phrase}..."
 
 [plugins.allstar]                      # "what are we connected to?" (read only; docs/PLUGINS.md)
 enabled = false
