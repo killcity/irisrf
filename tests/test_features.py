@@ -222,7 +222,8 @@ def test_last_heard_a_callsign(tmp_path):
     now = time.mktime(time.localtime()[:3] + (15, 0, 0, 0, 0, -1))
     tr = Tracker(None, str(tmp_path / "calls.jsonl"), print)
     tr.recs += [{"t": now - 86400 - 3600, "secs": 20, "speaker": "W1ROM", "calls": ["W1ROM"]},
-                {"t": now - 600, "secs": 9, "speaker": "KC1HBL", "calls": ["KC1HBL", "W1ROM"]}]   # only mentioned
+                {"t": now - 600, "secs": 9, "speaker": "KC1HBL", "calls": ["KC1HBL", "W1ROM"]},   # only mentioned
+                {"t": now - 300, "secs": 4, "speaker": "W1ROM", "calls": ["W1ROM"], "ided": False}]  # "when was W1ROM on?"
     src = type("S", (), {"tracker": tr, "recs": []})()
     out = last_heard(src, "w 1 r o m", now=now)
     assert out["callsign"] == "W1ROM" and out["last_on_air"] == "yesterday at 2:00 PM"   # its own ID, not the mention

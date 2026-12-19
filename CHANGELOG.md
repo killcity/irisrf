@@ -5,6 +5,12 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.41] - 2026-12-19
+
+### Fixed
+- Callsign log: each record says whether the station clearly IDed itself (`ided`); "last heard" counts only those, so
+  a question like "when was W1ABC last on?" no longer counts as W1ABC being on the air.
+
 ## [0.1.40] - 2026-12-19
 
 ### Fixed

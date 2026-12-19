@@ -237,10 +237,12 @@ class Tracker:
                 if self.on_text:
                     threading.Thread(target=self._hook, args=(rid, text, wav), daemon=True).start()
                 spk, calls = speaker(text)
+                from .memory import own_id
+                ided = spk is not None and own_id(text) == spk   # it clearly IDed (not only mentioned): "last on"
                 del text                                      # the words are not kept
                 heard = sorted(set(calls))
                 spk, calls = self._fix(spk, heard)
-                r = {"id": rid, "t": t, "secs": secs, "speaker": spk, "calls": calls}
+                r = {"id": rid, "t": t, "secs": secs, "speaker": spk, "calls": calls, "ided": ided}
                 if calls != heard:
                     r["heard_as"] = heard                     # what speech-to-text made of them
                 with self.lock:
@@ -275,7 +277,8 @@ class Tracker:
                 d["tx"] += 1
                 d["secs"] += r["secs"]
                 d["last"] = max(d["last"], r["t"])
-                d["last_id_t"] = max(d.get("last_id_t", 0), r["t"])   # last time it IDed (was on the air itself)
+                if r.get("ided", True):        # older records didn't say: taken as before
+                    d["last_id_t"] = max(d.get("last_id_t", 0), r["t"])   # last time it clearly IDed itself
             for c in r["calls"]:
                 if c != r["speaker"]:
                     by.setdefault(c, {"call": c, "tx": 0, "secs": 0.0, "last": r["t"]})
