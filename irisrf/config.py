@@ -255,6 +255,21 @@ class Feedback:
 
 
 @dataclass
+class Memory:
+    """Things people ask it to remember about themselves ("Hey Iris, remember I'm on Sebago Lake"), kept under the
+    callsign they say with it and used to be personal with them in a conversation. Opt-in by each person; the web
+    page lists them for admins to delete; "forget me" deletes theirs and stops the sketches for that callsign."""
+    enabled: bool = False
+    # personality sketches from what stations say on the air (memory.py): a text model, OpenAI-compatible
+    learn: bool = False
+    model: str = "grok-4.7"
+    api_base: str = "https://api.x.ai/v1"
+    key_env: str = "XAI_API_KEY"
+    key_file: str = ""                 # empty: the [backend.xai] key
+    names: dict[str, str] = field(default_factory=dict)   # callsign -> first name, e.g. { W1ABC = "Dana" }
+
+
+@dataclass
 class Config:
     station: Station = field(default_factory=Station)
     node: Node = field(default_factory=Node)
@@ -274,6 +289,7 @@ class Config:
     capture: Capture = field(default_factory=Capture)
     stats: Stats = field(default_factory=Stats)
     feedback: Feedback = field(default_factory=Feedback)
+    memory: Memory = field(default_factory=Memory)
     plugins: dict[str, dict] = field(default_factory=dict)     # [plugins.<name>] sections (irisrf/plugins)
     data_dir: str = "/data"
     debug: bool = False
@@ -309,7 +325,7 @@ def load(path: str | os.PathLike | None) -> Config:
     classes = {"station": Station, "node": Node, "ami": Ami, "web": Web, "wake": Wake, "assistant": Assistant,
                "limits": Limits, "ack": Ack, "tracker": Tracker, "announce": Announce, "on_air": OnAir, "guard": Guard, "chime": Chime, "clock": Clock,
                "usage": Usage, "capture": Capture, "stats": Stats,
-               "feedback": Feedback}
+               "feedback": Feedback, "memory": Memory}
     for k, v in raw.items():
         if k in classes:
             setattr(cfg, k, _fill(classes[k], v, k))

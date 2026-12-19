@@ -81,7 +81,7 @@ def test_prompt_phrases_role_former_and_stats():
     c.assistant.role, c.assistant.former_name = "the club helper", "Old"
     text = prompt.base_instructions(c, web_search=False, stats_tool=True)
     assert '"Hey Old" or "Hey Iris"' in text and "the club helper" in text
-    assert 'next time say "Hey Iris"' in text and "repeater_stats" in text
+    assert "mention the new name only if they ask" in text and "repeater_stats" in text
     assert "who is on the most" not in text          # callsigns on the air are opt-in
     c.stats.say_callsigns = True
     assert "who is on the most" in prompt.base_instructions(c, web_search=False, stats_tool=True)

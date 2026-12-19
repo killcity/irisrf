@@ -462,3 +462,24 @@ def test_old_name_and_call_it_are_not_talk_about_her():
     a = ["iris", "irus"]
     assert talks_about("in the NFL draft, where was Grok Purdy drafted? What number?", a) == (False, False)
     assert talks_about("we'd trim off a bit of Massachusetts, just to call it circumcision", a) == (False, False)
+
+
+def test_memory_follow_up_gets_the_callers_notes_only(make, tmp_path):
+    be = FakeBackend(heard="W1ROM here, hey iris what's the weather")
+    eng = make(backend=be)
+    from irisrf.memory import Memory
+    eng.memory = Memory(str(tmp_path / "memory.json"), conv_call=lambda: eng.conv.get("speaker") if eng.conv.get("history") else None,
+                        names={"W1ROM": "Dana", "KC1NZD": "Rick"})
+    eng.memory.remember("on Sebago Lake", "W1ROM remember I'm on Sebago Lake")
+    eng.memory.remember("likes cruises", "KC1NZD remember I like cruises")
+    key, p = transmission(tmp_path)
+    eng.handle([p], key)
+    assert eng.conv["speaker"] == "W1ROM" and "Sebago" not in be.asked[-1].instructions   # first question: not yet
+    eng.conv["played"] = time.time() - 10
+    be.heard = "and how about tomorrow?"
+    eng.answered.clear()
+    key2, p2 = transmission(tmp_path, offset=-3.9)
+    eng.handle([p2], key2)
+    ins = be.asked[-1].instructions
+    assert be.asked[-1].followup and "Sebago" in ins and "Their name is Dana" in ins
+    assert "cruises" not in ins and "Rick" not in ins

@@ -27,11 +27,11 @@ class LLM(ABC):
         "usage": {token counts}} for the usage meter."""
 
 
-def _run_extra(tools: list, name: str, arguments, log) -> dict | None:
+def _run_extra(tools: list, name: str, arguments, log, heard: str = "") -> dict | None:
     t = functions.find(tools or [], name)
     if t is None:
         return None
-    res = functions.call(t, arguments)
+    res = functions.call(t, arguments, heard)
     log(f"{name}:", json.dumps(res)[:160])
     return res
 
@@ -66,7 +66,7 @@ class OpenAICompatLLM(LLM):
                     res = callsign.run_tool(fn.get("arguments"), self.callook_url, question)
                     self.log("callsign lookup:", json.dumps(res)[:160])
                 else:
-                    res = _run_extra(tools, fn.get("name"), fn.get("arguments"), self.log) or {"error": "unknown tool"}
+                    res = _run_extra(tools, fn.get("name"), fn.get("arguments"), self.log, question) or {"error": "unknown tool"}
                 messages.append({"role": "tool", "tool_call_id": c.get("id"), "content": json.dumps(res)})
         return ""
 
@@ -114,7 +114,7 @@ class AnthropicLLM(LLM):
                     res = callsign.run_tool(b.get("input") or {}, self.callook_url, question)
                     self.log("callsign lookup:", json.dumps(res)[:160])
                 else:
-                    res = _run_extra(extra, b.get("name"), b.get("input") or {}, self.log) or {"error": "unknown tool"}
+                    res = _run_extra(extra, b.get("name"), b.get("input") or {}, self.log, question) or {"error": "unknown tool"}
                 results.append({"type": "tool_result", "tool_use_id": b.get("id"), "content": json.dumps(res)})
             messages.append({"role": "user", "content": results})
         return ""

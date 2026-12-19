@@ -170,6 +170,16 @@ class Engine:
                                         current=lambda: self._chirped.get("current"), log=self.log)
             self.backend.extra_tools = [t for t in getattr(self.backend, "extra_tools", []) if t.name != "note_feedback"]
             self.backend.extra_tools.append(self.feedback.tool())
+        self.memory = None
+        if cfg.memory.enabled:
+            from .memory import Memory
+            # whose notes: only the caller known in the conversation now (theirs, never anyone else's)
+            self.memory = Memory(cfg.data("memory.json"),
+                                 conv_call=lambda: self.conv.get("speaker") if self.conv.get("history") else None,
+                                 log=self.log, llm=self._sketch_llm(cfg), names=cfg.memory.names)
+            names = {t.name for t in self.memory.tools()}
+            self.backend.extra_tools = [t for t in getattr(self.backend, "extra_tools", []) if t.name not in names]
+            self.backend.extra_tools.extend(self.memory.tools())
         from . import plugins as plugin_mod
         self.plugins = plugin_mod.load(self, cfg.plugins, self.log)
         for pl in self.plugins:
@@ -617,6 +627,8 @@ class Engine:
     def on_transcript(self, key: str, text: str, wav: bytes) -> None:
         """The background transcript of one transmission: the rescue first, then (if switched on) a chime-in."""
         self.rescue(key, text, wav)
+        if self.memory is not None:
+            self.memory.hear(text)
         if key not in self._woke:
             self.maybe_chime(key, text, wav)
 
@@ -833,6 +845,29 @@ class Engine:
         finally:
             self.stop_hold()
 
+    def _their_notes(self, follow: bool) -> str:
+        """In a conversation, what it knows about the caller (memory.py): their name, notes and sketch, theirs only."""
+        if self.memory is None or not follow or not self.conv.get("history"):
+            return ""
+        from .memory import prompt_lines
+        call = self.conv.get("speaker")
+        m = self.memory
+        return prompt_lines(call, m.notes(call), m.profile(call), m.name(call)) if call else ""
+
+    def _sketch_llm(self, cfg):
+        """The text model for personality sketches ([memory] learn), or None."""
+        if not cfg.memory.learn:
+            return None
+        from .backends.llm import OpenAICompatLLM
+        from .config import secret
+        m = cfg.memory
+        s = {"key_env": m.key_env, "key_file": m.key_file or cfg.backend.get("xai", {}).get("key_file", "")}
+        key = secret(s, "key", required=False)
+        if not key:
+            self.log("memory: no key for the sketch model: sketches off")
+            return None
+        return OpenAICompatLLM(m.api_base, m.model, key, tools=False, log=self.log)
+
     def _for_it(self, heard: str, secs: float) -> bool:
         """A follow-up (no wake word) is for her unless it talks ABOUT her without speaking to her ("what did I call
         her? I thought I said Iris"), or runs long without her name spoken to her (people talking on the frequency).
@@ -892,16 +927,16 @@ class Engine:
         q = resample(x, sr, RATE)   # the whole transmission, wake phrase included: the name check needs it
         conv = self.conv
         said = []
-        secs = len(x) / sr
+        q_secs = len(x) / sr
 
         def checking() -> None:
             said.append(1)
             self.say_checking()
         ctx = AskContext(
-            instructions=prompt.with_context(self.instructions(), conv["history"], follow),
+            instructions=prompt.with_context(self.instructions(), conv["history"], follow) + self._their_notes(follow),
             # inside the overnight guard the question may yet be turned away: no "Checking on that" before it
             followup=follow, on_slow=None if follow or self._guard_pending() else checking,
-            for_it=(lambda s: self._for_it(s, secs)) if follow else None,
+            for_it=(lambda s: self._for_it(s, q_secs)) if follow else None,
             on_heard=None if follow else (lambda: self.chirp(key)),
             # a follow-up gets the chirp and the bleeps once the reply is known to be for it (not SKIP)
             on_answering=(lambda: self.chirp(key)) if follow else None,
@@ -939,7 +974,7 @@ class Engine:
             rec["result"] = "sleep word"
             self.log("sleep word: conversation ended, nothing transmitted")
             return
-        why = None if not follow or self._for_it(heard, secs) else self._for_it_why
+        why = None if not follow or self._for_it(heard, q_secs) else self._for_it_why
         if why or safety.SKIP.fullmatch(text):
             rec["result"] = "not for it"
             self.log(f"not meant for it ({why}): stays quiet" if why else "not meant for it: stays quiet")
@@ -973,6 +1008,8 @@ class Engine:
         del self.answered[:-100]
         conv["played"] = time.time() + secs + 1.0
         self.log(f"transmitting {secs:.1f}s")
+        if self.memory is not None:   # who is talking with it, for their notes on the next follow-up
+            conv["speaker"] = self.memory.speaker(heard)   # falls back to the one already known in the conversation
         conv["history"] = (conv["history"] + [f"Radio user: {heard}", f"You: {text}"])[-12:]
         conv["last"] = time.time()
         if self.bye.search(heard):

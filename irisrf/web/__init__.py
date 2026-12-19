@@ -63,6 +63,7 @@ def start(api: Api, bind: str, port: int, user: str) -> ThreadingHTTPServer:
     passkeys = opt("passkeys")
     users = opt("users")
     feedback = opt("feedback")
+    memory = opt("memory")
     public_url = (opt("public_url") or "").rstrip("/")
     seen: dict[str, float] = {}   # Access users: log each one at most once an hour
 
@@ -370,6 +371,11 @@ def start(api: Api, bind: str, port: int, user: str) -> ThreadingHTTPServer:
             if self.path == "/api/feedback":
                 return self._send(200, json.dumps({"available": feedback is not None,
                                                    "items": feedback.listing() if feedback else []}))
+            if self.path == "/api/memory":
+                if self._who()[1] != "admin":
+                    return self._send(403, json.dumps({"error": "admins only"}))
+                return self._send(200, json.dumps({"available": memory is not None,
+                                                   "people": memory.listing() if memory else []}))
             if self.path == "/api/users":
                 if self._who()[1] != "admin":
                     return self._send(403, json.dumps({"error": "admins only"}))
@@ -418,6 +424,21 @@ def start(api: Api, bind: str, port: int, user: str) -> ThreadingHTTPServer:
                 ok = feedback.update(str(b.get("id", "")), b.get("status"), bool(b.get("delete")))
                 if ok:
                     note(f"web: request {'deleted' if b.get('delete') else 'marked ' + str(b.get('status'))} by {name}")
+                return self._send(200 if ok else 404, json.dumps({"ok": ok}))
+            if self.path == "/api/memory/delete":
+                if role != "admin":
+                    return self._send(403, json.dumps({"error": "admins only"}))
+                if memory is None:
+                    return self._send(404, json.dumps({"error": "not available"}))
+                try:
+                    b = self._json_body()
+                    idx = None if b.get("index") is None else int(b["index"])
+                except (ValueError, TypeError):
+                    return self._send(400, json.dumps({"error": "bad request"}))
+                call = str(b.get("call", ""))[:12]
+                ok = memory.delete(call, idx, "profile" if b.get("what") == "profile" else "all")
+                if ok:
+                    note(f"web: memory of {call} {'note ' + str(idx) if idx is not None else b.get('what') or 'all'} deleted by {name}")
                 return self._send(200 if ok else 404, json.dumps({"ok": ok}))
             if self.path.startswith("/api/users/"):
                 if role != "admin":
@@ -494,6 +515,9 @@ class EngineApi:
 
     def feedback(self):
         return getattr(self.engine, "feedback", None)
+
+    def memory(self):
+        return getattr(self.engine, "memory", None)
 
     def users(self):
         from .users import Users

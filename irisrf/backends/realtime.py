@@ -232,7 +232,7 @@ class RealtimeBackend(Backend):
                         self.log("callsign lookup:", json.dumps(res)[:160])
                     elif extra is not None:
                         res = await asyncio.get_running_loop().run_in_executor(
-                            None, functions.call, extra, e.get("arguments"))
+                            None, functions.call, extra, e.get("arguments"), heard or "")
                         self.log(f"{name}:", json.dumps(res)[:160])
                     else:
                         res = {"error": "unknown tool"}

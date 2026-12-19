@@ -134,6 +134,12 @@ text = ""                              # the whole introduction in your words, e
 enabled = false
 # names = { "2560" = "the Maine hub" }
 
+[memory]                               # opt-in notes ("Hey Iris, remember I'm on Sebago Lake"), "forget me", People tab
+enabled = false
+learn = false                          # also keep a short personality sketch of each station that IDs clearly on the air
+model = "grok-4.7"                     # the text model for the sketches (OpenAI-compatible; default: xAI with the backend key)
+# names = { W1ABC = "Dana" }          # first names, so it can greet people by name
+
 [feedback]                             # "Hey Iris, make a note: ..." requests, listed on the Requests tab
 enabled = true
 max_per_day = 20

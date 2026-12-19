@@ -5,6 +5,26 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.39] - 2026-12-19
+
+### Added
+- `[memory]`: people can ask it to remember things about themselves ("Hey Iris, remember I'm on Sebago Lake"),
+  ask what it knows ("what do you know about me?") and say "forget me". Notes are kept only under the callsign
+  spoken with the request (or the caller already known in the conversation), never filed under someone named in
+  passing.
+- `[memory] learn`: a short personality sketch of each operator who IDs clearly on the air (temperament, humor,
+  lasting interests), kept by a text model (default `grok-4.7`). No quotes, plans, schedules, health, family, money,
+  politics or religion; transcripts are dropped once the sketch is updated. "Forget me" deletes it and stops it.
+- `[memory] names`: first names by callsign, so it can greet people by name.
+- In a conversation, the caller's name, notes and sketch go into its instructions, theirs only.
+- People tab on the web page (admins): every callsign's name, notes and sketch, each deletable.
+
+### Changed
+- A livelier personality: quick, warm, a bit cheeky, with a comeback when someone takes a jab at it directly.
+  Ribbing only for people who asked for it; never about anyone who isn't talking with it.
+- Called by its former name, it just answers; it mentions the new name only if asked.
+- Callsigns spoken back to back ("W1ROM, KC1NZD") are now both found; only the second was before.
+
 ## [0.1.38] - 2026-12-19
 
 ### Added

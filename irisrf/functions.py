@@ -17,7 +17,8 @@ class Tool:
     name: str
     description: str
     parameters: dict
-    run: Callable[[dict], Any]
+    run: Callable[..., Any]
+    with_heard: bool = False   # run(args, heard): it needs the transcript (whose notes, memory.py)
 
     def realtime(self) -> dict:     # OpenAI Realtime / xAI voice agent
         return {"type": "function", "name": self.name, "description": self.description, "parameters": self.parameters}
@@ -34,10 +35,10 @@ def find(tools: list[Tool], name: str | None) -> Tool | None:
     return next((t for t in tools if t.name == name), None)
 
 
-def call(tool: Tool, arguments: str | dict | None) -> Any:
+def call(tool: Tool, arguments: str | dict | None, heard: str = "") -> Any:
     """Run a tool from a model's call (JSON string or dict); errors come back as a result, never raised."""
     try:
         args = json.loads(arguments or "{}") if isinstance(arguments, str) else dict(arguments or {})
-        return tool.run(args)
+        return tool.run(args, heard or "") if tool.with_heard else tool.run(args)
     except Exception as e:
         return {"error": f"{tool.name} failed: {e}"[:120]}

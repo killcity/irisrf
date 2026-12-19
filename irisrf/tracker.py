@@ -1,7 +1,8 @@
 """Callsigns heard on the frequency (private web page only) and the transcript rescue.
 
-Every received transmission (after the wake check) is transcribed in the background. The text is used for two
-things and then thrown away:
+Every received transmission (after the wake check) is transcribed in the background. The text is used for these
+things and then thrown away (with ``[memory] learn`` on, memory.py also gets it: clearly IDed talk goes to a text
+model for a short personality sketch of that operator, and the words are dropped once the sketch is updated):
 * callsigns: which ones were heard and which one IDed (the speaker: "this is ...", "de ...", or the last call in the
   transmission). Kept per transmission in calls.jsonl: time, length, callsigns. Never given to the AI, never said
   on the air.
@@ -58,18 +59,23 @@ def find_calls(text: str) -> tuple[list[tuple[str, int]], list[str]]:
     for c, i in chars + [(None, -1)]:
         if c is None:
             s = "".join(x for x, _ in run)
-            for n in range(min(len(s), 6), 3, -1):     # the longest valid callsign in the run
-                for st in range(0, len(s) - n + 1):
-                    if CALL.match(s[st:st + n]):
-                        out.append((s[st:st + n], run[0][1]))
-                        s = ""
-                        break
-                if not s:
-                    break
+            where = [t for x, t in run for _ in x]      # the token each character came from
+            out.extend(_calls_in(s, where))
             run = []
         else:
             run.append((c, i))
     return out, toks
+
+
+def _calls_in(s: str, where: list[int]) -> list[tuple[str, int]]:
+    """Every callsign in a run of letters and digits, in order: the longest first, then the rest on either side of it
+    ("W1ROM, KC1NZD" spoken back to back is one run; 12-19 it gave only the second)."""
+    for n in range(min(len(s), 6), 3, -1):
+        for st in range(0, len(s) - n + 1):
+            if CALL.match(s[st:st + n]):
+                return (_calls_in(s[:st], where[:st]) + [(s[st:st + n], where[st])]
+                        + _calls_in(s[st + n:], where[st + n:]))
+    return []
 
 
 def speaker(text: str) -> tuple[str | None, list[str]]:
