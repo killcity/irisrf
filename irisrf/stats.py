@@ -94,12 +94,46 @@ def web_state(src, now: float | None = None) -> dict:
 # ---------------------------------------------------------------- the repeater_stats tool (said on the air)
 STATS_PARAMETERS = {"type": "object", "properties": {"period": {"type": "string", "enum": ["today", "week", "month", "all"],
                     "description": "time span; 'week' if they don't say"}}, "required": []}
+STATS_CALL_PARAMETERS = {"type": "object", "properties": {
+    **STATS_PARAMETERS["properties"],
+    "callsign": {"type": "string", "description": "for 'when was W1ABC last on?': that callsign, letters and digits "
+                                                  "only (W1ABC); the answer covers the whole history"}}, "required": []}
 STATS_DESCRIPTION = ("Activity on this repeater as heard by the node: busiest hours and days, airtime, how many stations, "
                      "and what people have asked you about. Use it for any question about the repeater's own activity.")
+STATS_CALL_DESCRIPTION = STATS_DESCRIPTION + (" With callsign: when that station was last heard on this repeater "
+                                              "(\"when was W1ABC last on?\", \"have you heard W1ABC today?\").")
 
 
 def hour_name(h: int) -> str:
     return "midnight" if h == 0 else "noon" if h == 12 else f"{h % 12} {'am' if h < 12 else 'pm'}"
+
+
+def last_heard(src, call: str, now: float | None = None) -> dict:
+    """When one callsign was last heard on the repeater (IDing itself, or failing that, mentioned)."""
+    now = time.time() if now is None else now
+    call = re.sub(r"[^A-Z0-9]", "", (call or "").upper())
+    if src.tracker is None or not call:
+        return {"note": "no callsign history kept on this node"}
+    r = src.tracker.summary(0, call=call)
+
+    def when(t: float) -> str:
+        lt, today = time.localtime(t), time.localtime(now)
+        days = (time.mktime(today[:3] + (0, 0, 0, 0, 0, -1)) - time.mktime(lt[:3] + (0, 0, 0, 0, 0, -1))) // 86400
+        day = "today" if days <= 0 else "yesterday" if days == 1 else time.strftime("%A %B %d", lt)
+        return f"{day} at {time.strftime('%I:%M %p', lt).lstrip('0')}"
+    first = min((x["t"] for x in src.tracker.recs), default=now)
+    out: dict = {"callsign": call, "history_since": time.strftime("%B %d", time.localtime(first))}
+    if r.get("last_on_air"):
+        out["last_on_air"] = when(r["last_on_air"])
+    elif r.get("last_mentioned"):
+        out["not_heard_iding"] = True
+        out["last_mentioned_on_air"] = when(r["last_mentioned"])
+    else:
+        out["not_heard"] = True
+    out["how_to_answer"] = ("One sentence: when it was last on. Only that time, nothing about what was said or with "
+                            "whom. Not heard: say so, since history_since. Callsigns on the air are heard by ear, so "
+                            "a miss doesn't prove they weren't on.")
+    return out
 
 
 def repeater_stats(src, period: str = "week", say_callsigns: bool = False, now: float | None = None) -> dict:
@@ -156,5 +190,12 @@ def repeater_stats(src, period: str = "week", say_callsigns: bool = False, now: 
 
 def stats_tool(src, say_callsigns: bool = False):
     from .functions import Tool
-    return Tool("repeater_stats", STATS_DESCRIPTION, STATS_PARAMETERS,
-                lambda args: repeater_stats(src, args.get("period") or "week", say_callsigns))
+    if not say_callsigns:
+        return Tool("repeater_stats", STATS_DESCRIPTION, STATS_PARAMETERS,
+                    lambda args: repeater_stats(src, args.get("period") or "week", say_callsigns))
+
+    def run(args: dict) -> dict:
+        if args.get("callsign"):
+            return last_heard(src, args["callsign"])
+        return repeater_stats(src, args.get("period") or "week", say_callsigns)
+    return Tool("repeater_stats", STATS_CALL_DESCRIPTION, STATS_CALL_PARAMETERS, run)

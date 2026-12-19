@@ -257,7 +257,7 @@ class Tracker:
         except Exception as e:
             self.log("transcript hook failed:", repr(e)[:120])
 
-    def summary(self, since: float) -> dict:
+    def summary(self, since: float, call: str | None = None) -> dict:
         with self.lock:
             rs = [r for r in self.recs if r["t"] >= since]
         if self.verifier is not None:   # older records were saved before the check: fix them from the cache
@@ -275,12 +275,18 @@ class Tracker:
                 d["tx"] += 1
                 d["secs"] += r["secs"]
                 d["last"] = max(d["last"], r["t"])
+                d["last_id_t"] = max(d.get("last_id_t", 0), r["t"])   # last time it IDed (was on the air itself)
             for c in r["calls"]:
                 if c != r["speaker"]:
                     by.setdefault(c, {"call": c, "tx": 0, "secs": 0.0, "last": r["t"]})
                     by[c]["last"] = max(by[c]["last"], r["t"])
+        if call:
+            d = by.get(call.upper())
+            return {"call": call.upper(), "last_on_air": d.get("last_id_t") if d else None,
+                    "last_mentioned": d["last"] if d else None, "checked": len(rs)}
         top = sorted(by.values(), key=lambda d: (-d["secs"], -d["tx"]))[:25]
         for d in top:
             d["min"] = round(d.pop("secs") / 60, 1)
             d["last"] = time.strftime("%H:%M", time.localtime(d["last"]))
+            d.pop("last_id_t", None)
         return {"calls": top, "checked": len(rs), "with_id": sum(1 for r in rs if r["speaker"])}

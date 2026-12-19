@@ -35,8 +35,23 @@ def test_conversation_caller_is_used_and_cannot_be_swapped(tmp_path):
     m = mem(tmp_path, conv_call=lambda: "W1ROM")
     assert m.remember("on Sebago Lake", "remember I'm on Sebago Lake")["callsign"] == "W1ROM"
     # naming someone else while a conversation with W1ROM is open: not theirs to file
-    assert m.speaker("remember KC1NZD likes cruises") == "KC1NZD"   # a single call said: taken as the speaker's
+    assert m.speaker("remember KC1NZD likes cruises") is None       # only mentioned: nobody, not KC1NZD
     assert m.speaker("W1ROM and KC1NZD") == "W1ROM"                  # the known caller among several
+
+
+def test_a_call_that_is_only_mentioned_is_not_the_speaker(tmp_path):
+    """On the air 12-19: "When was W1ROM last on the air?" got "Goodbye, Dana" (the asker wasn't W1ROM)."""
+    m = mem(tmp_path, names={"W1ROM": "Dana"})
+    for q in ("When was W one R O M last on the air?", "Have you heard W1ROM today?", "what do you know about W1ROM",
+              "look up W1ROM", "remember W1ROM likes boats", "is W1ROM on", "Hey Iris, did KC1NZD check in"):
+        assert m.speaker(q) is None, q
+    assert m.speaker("Hey Iris, when was KC1NZD on? This is W1ROM.") == "W1ROM"
+    assert m.speaker("Hey Iris, how cold is it. W1ROM mobile") == "W1ROM"
+    assert m.speaker("what's the weather, W 1 R O M") == "W1ROM"
+    assert m.speaker("W1ROM, hey Iris, what's the weather") == "W1ROM"
+    assert m.speaker("W one R O M K C one U C X. Hey, Dana, how many stations have you heard") is None   # two calls
+    known = mem(tmp_path, conv_call=lambda: "KC1HBL")
+    assert known.speaker("When was W1ROM last on the air?") is None   # someone else mentioned mid-conversation
 
 
 def test_bad_facts_and_limits(tmp_path):
@@ -97,6 +112,7 @@ def test_own_id():
     assert own_id("Roger roger, KB1EZW") is None
     assert own_id("KC1UCX, how's the weather up there, I've got 29 degrees and sunny here") is None
     assert own_id("Kilo Charlie one November Zulu Delta, clear and listening") == "KC1NZD"
+    assert own_id("Have you heard W1ROM today") is None and own_id("I was talking with KC1NZD") is None
 
 
 def test_old_notes_format_still_loads(tmp_path):

@@ -5,6 +5,17 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.40] - 2026-12-19
+
+### Fixed
+- Memory: a callsign that's only mentioned ("when was W1ABC last on?", "have you heard W1ABC?") is no longer taken as
+  the speaker, so the asker isn't greeted by that station's name or given its notes. The speaker is the caller who
+  IDs ("this is W1ABC", "W1ABC, hey…", or the call closing the transmission); when unsure, nobody.
+
+### Added
+- `repeater_stats` takes a `callsign` (with `[stats] say_callsigns`): when that station was last heard IDing on the
+  repeater.
+
 ## [0.1.39] - 2026-12-19
 
 ### Added

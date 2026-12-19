@@ -14,7 +14,7 @@ from test_engine import FakeBackend, FakeWake, make, transmission  # noqa: F401 
 from irisrf import config, prompt, safety
 from irisrf.backends.llm import OpenAICompatLLM
 from irisrf.functions import Tool
-from irisrf.stats import repeater_stats
+from irisrf.stats import last_heard, repeater_stats, stats_tool
 from irisrf.wake import WakeDetector
 
 
@@ -215,6 +215,21 @@ def test_repeater_stats_counts_and_privacy():
     named = repeater_stats(Src(recs), "week", say_callsigns=True, now=now)
     assert named["most_heard_callsigns"][0]["callsign"] == "N0FAKE"
     assert repeater_stats(Src([]), "today", now=now)["transmissions"] == 0
+
+
+def test_last_heard_a_callsign(tmp_path):
+    from irisrf.tracker import Tracker
+    now = time.mktime(time.localtime()[:3] + (15, 0, 0, 0, 0, -1))
+    tr = Tracker(None, str(tmp_path / "calls.jsonl"), print)
+    tr.recs += [{"t": now - 86400 - 3600, "secs": 20, "speaker": "W1ROM", "calls": ["W1ROM"]},
+                {"t": now - 600, "secs": 9, "speaker": "KC1HBL", "calls": ["KC1HBL", "W1ROM"]}]   # only mentioned
+    src = type("S", (), {"tracker": tr, "recs": []})()
+    out = last_heard(src, "w 1 r o m", now=now)
+    assert out["callsign"] == "W1ROM" and out["last_on_air"] == "yesterday at 2:00 PM"   # its own ID, not the mention
+    assert last_heard(src, "N0FAKE", now=now)["not_heard"]
+    tool = stats_tool(src, say_callsigns=True)
+    assert "callsign" in tool.parameters["properties"] and tool.run({"callsign": "KC1HBL"})["last_on_air"]
+    assert "callsign" not in stats_tool(src).parameters["properties"]     # callsigns not allowed: no lookup
 
 
 def test_engine_offers_the_stats_tool(make):  # noqa: F811

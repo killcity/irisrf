@@ -177,15 +177,14 @@ class Memory:
 
     # ---------------------------------------------------------------- who is speaking
     def speaker(self, heard: str) -> str | None:
-        """The speaker's callsign: the one callsign said in this transmission, or the one already given in the
-        conversation (said again here, or not said at all). Several and none known: nobody (it asks)."""
+        """The speaker's callsign: the one already given in the conversation (said again here, or not said at all),
+        else the station that clearly IDed in this transmission (own_id). A call that's only mentioned is somebody
+        else's: nobody (no name, no notes) rather than a guess."""
         calls = list(dict.fromkeys(c for c, _ in find_calls(heard or "")[0]))
         known = self.conv_call()
         if known and (not calls or known in calls):
             return known
-        if len(calls) == 1:
-            return calls[0]
-        return None
+        return own_id(heard or "")    # a call only mentioned ("when was W1ABC on?") isn't who's talking
 
     # ---------------------------------------------------------------- personality sketches (overheard)
     def hear(self, text: str, now: float | None = None) -> None:
@@ -306,6 +305,16 @@ def prompt_lines(call: str, notes: list[str], profile: str = "", name: str = "")
     return out
 
 
+# words that may follow a station's own closing call ("...W1ABC, clear and monitoring")
+SIGNOFF = frozenset("over out clear clearing and monitoring listening mobile portable base 73 seventy three seventy-three "
+                    "standing by qrt qrz for id the repeater".split())
+# words after a call opening the transmission that make it the speaker's ("W1ABC, hey Iris, ...")
+OPENER = frozenset("hey hi hello ok okay remember forget".split())
+# words that make the call just after them a mention, not an ID ("have you heard W1ABC", "remember KC1ABC")
+MENTION = frozenset("heard hear about was is did does has seen see know remember forget look lookup up ask tell call "
+                    "for of with from like when where whether if".split())
+
+
 def own_id(text: str) -> str | None:
     """The station that clearly IDed in a transmission, or None: "this is W1ABC" / "de W1ABC" / "W1ABC here", or its
     own call closing the transmission ("...that's it, W1ABC"). A lone call after "back to", "go ahead", "roger"... is
@@ -326,8 +335,14 @@ def own_id(text: str) -> str | None:
         after = " ".join(low[end_of(c, pos):end_of(c, pos) + 2])
         if re.search(r"(?:this is|\bde)$", before) or re.match(r"(?:here|mobile|portable|for id|clear)\b", after):
             return c
+    c, pos = calls[0]
+    if (pos == 0 and end_of(c, pos) < len(low) and low[end_of(c, pos)] in OPENER
+            and all(p2 > end_of(c, pos) for _, p2 in calls[1:])):
+        return c                             # opening with its call: "W1ABC, hey Iris..." / "W1ABC remember..."
     c, pos = calls[-1]
-    if len(low) - end_of(c, pos) > 3:        # more talk after it: not a closing ID
+    if any(t not in SIGNOFF for t in low[end_of(c, pos):]):   # more talk after it: not a closing ID
+        return None
+    if pos and low[pos - 1] in MENTION:      # "have you heard W1ABC", "when was W1ABC on": someone else's
         return None
     if HANDOFF.search(" ".join(low[max(0, pos - 4):pos])):
         return None                          # "back to you, W1ABC": the other station
