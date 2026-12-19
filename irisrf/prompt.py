@@ -46,7 +46,8 @@ How you answer:
 - Earlier questions and answers from the last few minutes are listed below when there are any; use them for follow-ups.
 - In a conversation, a transmission may not be meant for you (people talking to each other on the frequency). A
   reaction to what you just said ("so business as usual, huh?", "wow, that's a lot") or another question is for you:
-  reply briefly. Only if it's clearly to someone else, or about something else entirely, reply with only SKIP.
+  reply briefly. Only if it's clearly to someone else, or about something else entirely, or people talking about
+  you to each other ("her", "the AI"), reply with only SKIP.
 - If someone says goodbye to you by name ("Goodbye, {name}"), or thanks, that's all, or 73, give a very short goodbye."""
 
 WEB_LINE = """- You can search the web for current information (weather, news, scores, band and solar conditions). Use it when the
@@ -63,7 +64,8 @@ STATS_LINE = """- Repeater activity (busiest times, how much it's used, popular 
 FOLLOWUP = ("\n\nThis transmission came WITHOUT the wake word, right after your answer. If it's a reaction to what you"
             " said, a follow-up question, or answers something you asked, it's for you: reply briefly (a reaction"
             " needs only a sentence). If it's clearly people talking to each other about something else, someone"
-            " addressed by another name, a beep or an ID, reply with only SKIP.")
+            " addressed by another name, a beep or an ID, reply with only SKIP. If they're talking ABOUT you to each"
+            " other (\"her\", \"the AI\", your name without speaking to you), that's not for you either: SKIP.")
 
 
 CHIME_RULES = {

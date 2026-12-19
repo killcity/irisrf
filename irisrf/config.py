@@ -119,6 +119,7 @@ class Limits:
     rate_max: int = 15                 # answers per rate_window_s
     rate_window_s: float = 600.0
     rate_gap_s: float = 15.0           # least seconds between two answers
+    follow_long_s: float = 45.0        # longer follow-ups without her name spoken to her are talk on the frequency
     follow_min_s: float = 0.6          # shorter follow-ups are skipped (a kerchunk); courtesy beeps are told by their tone
     name_wait_s: float = 6.0           # after a bare "Hey Iris", a transmission starting this soon is the question
     context_s: float = 300.0           # questions this close together share their context

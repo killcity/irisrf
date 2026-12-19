@@ -51,6 +51,8 @@ class AskContext:
     slow_s: float = 2.5
     # pipeline only: return False to skip text-to-speech for an answer that won't be transmitted anyway
     accept_text: Callable[[str], bool] | None = None
+    # a follow-up only: False when the transcript is talk ABOUT it, not to it (no chirp, no reply aired)
+    for_it: Callable[[str], bool] | None = None
     log: Callable[..., None] = lambda *a: None
 
 

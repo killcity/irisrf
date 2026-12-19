@@ -3,6 +3,17 @@
 All notable changes to IrisRF are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/)
 and the project uses [semantic versioning](https://semver.org/).
 
+## 0.1.36 - 2026-12-18
+
+### Changed
+- In a conversation, Iris stays quiet when people talk about her rather than to her: her name after "said",
+  "called", "is" and the like, "call her" or "ask her", "the AI". She still answers when her name is spoken to her
+  ("thanks Iris", "what do you think, Iris?") and any reply or question without those signs.
+- A follow-up over 45 seconds (`follow_long_s`) without her name spoken to her is treated as people talking on the
+  frequency, not a reply to her.
+- The follow-up chirp now waits until the transcript shows the reply is for her, so a held-back reply makes no sound.
+- The model's instructions say the same: talk about her is SKIP.
+
 ## [Unreleased]
 
 ## [0.1.35] - 2026-12-18

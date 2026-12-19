@@ -421,3 +421,44 @@ def test_rescue_needs_the_name_not_a_sound_alike(make, tmp_path):
     eng.rescue(key, text, wav)
     assert not be.asked and eng.ami.played == []
     assert eng.called.search("hey I was, what's the weather")       # the wake model's own check keeps the sound-alikes
+
+
+@pytest.mark.parametrize("heard,secs,want", [
+    # 12-18 07:51: one ham to another, about her
+    ("Huh, what did I call her? I thought I said Iris. Yeah, you were right.", 10.0, "not for it"),
+    # 12-18 07:55: 85 s on whether an AI belongs on the repeater
+    ("You know, you've got this AI that can help you. I think Rick's the only one sour about it.", 20.0, "not for it"),
+    ("so anyway I was out at the shack all morning and the antenna came down", 60.0, "not for it"),
+    ("what about tomorrow?", 3.0, "answered"),
+    ("oh thank you iris", 3.0, "answered"),
+    ("so anyway I was out all morning, what do you think, Iris?", 60.0, "answered"),
+])
+def test_talk_about_her_in_a_conversation_is_not_answered(make, tmp_path, heard, secs, want):
+    be = FakeBackend(heard=heard)
+    eng = make(backend=be, wake=FakeWake(hit=False))
+    now = time.time()
+    eng.conv.update(until=now + 30, played=now - secs - 5, last=now - secs - 5)
+    key, p = transmission(tmp_path, secs=secs, offset=-secs - 1)
+    eng.handle([p], key)
+    assert last_rec(eng)["result"] == want and be.asked[-1].followup
+    if want != "answered":
+        assert "reply" not in eng.ami.played and eng.conv["until"] > now
+
+
+def test_talks_about():
+    from irisrf.safety import talks_about
+    a = ["iris", "irus"]
+    assert talks_about("Hey Iris.", a) == (True, False)
+    assert talks_about("Goodbye, Iris.", a) == (True, False)
+    assert talks_about("Iris, is it raining?", a) == (True, False)
+    assert talks_about("Iris is pretty smart.", a) == (False, True)
+    assert talks_about("I thought I said Iris.", a) == (False, True)
+    assert talks_about("did you ask her about it", a) == (False, True)
+    assert talks_about("Who is her husband?", a) == (False, False)
+
+
+def test_old_name_and_call_it_are_not_talk_about_her():
+    from irisrf.safety import talks_about
+    a = ["iris", "irus"]
+    assert talks_about("in the NFL draft, where was Grok Purdy drafted? What number?", a) == (False, False)
+    assert talks_about("we'd trim off a bit of Massachusetts, just to call it circumcision", a) == (False, False)

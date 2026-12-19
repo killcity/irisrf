@@ -127,3 +127,42 @@ def question_refused(heard: str) -> bool:
 
 def answer_refused(text: str) -> bool:
     return bool(BAD.search(text) or URLISH.search(text))
+
+
+
+# Words that put the name in the vocative ("thanks Iris", "okay Iris, and tomorrow?"): the name spoken TO her.
+_TO_HER = ("hey", "hi", "hello", "ok", "okay", "oh", "well", "so", "yes", "yeah", "no", "thanks", "thank you",
+           "goodbye", "bye", "good morning", "good evening", "good night", "morning", "evening", "73", "seventy three")
+# Words before the name that make it ABOUT her: "I thought I said Iris", "what's Iris doing".
+_OF_HER = frozenset(("said", "say", "says", "saying", "call", "called", "calling", "named", "like", "about", "to",
+                     "with", "than", "of", "is", "was", "the", "that", "this", "and", "or", "use", "using", "asked",
+                     "ask", "what's", "how's", "where's"))
+_TO_RE = re.compile(r"\b(?:" + "|".join(re.escape(w) for w in _TO_HER) + r")\W*$")
+_SHE_DOES = re.compile(r"(?:'s\b|is|was|isn't|wasn't|has|had|knows|knew|said|says|got|gets|seems|sounds|just|"
+                       r"really|did a|does a)\b")
+_ABOUT_RE = re.compile(r"\b(?:ask|asked|asking|call|called|calling|tell|told|telling)\s+her\b"
+                       r"|\b(?:the|this|that|an?)\s+(?:a\.?\s?i\b\.?|bot|robot|chat ?bot)")
+
+
+def talks_about(heard: str, aliases: list[str]) -> tuple[bool, bool]:
+    """(to_her, about_her) for a transcript heard in a conversation without the wake word.
+    to_her: her name spoken to her: opening a sentence, after hey/thanks/okay..., or closing one ("right, Iris?").
+    about_her: talk about her in the third person: the name after "said", "called", "is"...; "call her", "ask her";
+    "the AI". 12-18 07:51 and 07:55: two hams talking about her on the frequency, and she answered both."""
+    t = heard.lower().replace("\u2019", "'")
+    to_her = about = False
+    for m in re.finditer(rf"\b(?:{_names(aliases)})\b", t):
+        before, after = t[:m.start()].rstrip(), t[m.end():].lstrip()
+        prev = re.search(r"([\w']+)\W*$", before)
+        prev_word = prev.group(1) if prev else ""
+        if _SHE_DOES.match(after):
+            about = True                        # "Iris is pretty smart", "Iris said 262" (no comma after the name)
+        elif not before or before[-1] in ".!?" or _TO_RE.search(before):
+            to_her = True                       # "Iris, what about tomorrow?", "thanks Iris", "okay, Iris"
+        elif prev_word in _OF_HER:
+            about = True                        # "I thought I said Iris", "what's Iris doing"
+        elif after[:1] in ",?.!" or not after:
+            to_her = True                       # "what do you think, Iris?"
+    if _ABOUT_RE.search(t):
+        about = True
+    return to_her, about

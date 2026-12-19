@@ -331,3 +331,14 @@ def test_a_slow_web_search_gets_more_time_and_is_not_restarted(realtime_server, 
         b.ask(tone(2.0), AskContext(instructions="i", on_slow=lambda: slow.append(1), slow_s=0.1))
     assert srv.connections - before <= 1 and len(slow) == 1      # not asked again; "Checking on that" once
     b.close()
+
+
+def test_follow_up_about_her_gets_no_chirp(realtime_server):
+    """12-18 07:51: the model answered talk about her; for_it holds the chirp back whatever the model says."""
+    srv = realtime_server(transcript="what did I call her? I thought I said Iris", answer="You did say Iris!")
+    b = XaiRealtime(srv.url, "k", "ara", FakeSpeaker())
+    quiet = threading.Event()
+    ans = b.ask(tone(2.0), AskContext(instructions="i", followup=True, on_answering=quiet.set,
+                                      for_it=lambda s: "said iris" not in s.lower()))
+    assert ans.text == "You did say Iris!" and not quiet.wait(0.5)
+    b.close()

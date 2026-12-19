@@ -138,6 +138,7 @@ class Engine:
             self.stream = WakeStream(cfg.node.archive_dir, stream_model, wake.score, lambda: wake.threshold,
                                      skip_s=wake.window_s - LEAD_S, merge_gap=cfg.node.merge_gap_s, log=self.log)
         names = cfg.assistant.all_aliases()
+        self.names = list(cfg.assistant.aliases)   # her name now: "was Grok Purdy drafted" is a question, not talk about her
         self.called = safety.called_regex(names)
         # the transcript rescue (the wake model heard nothing): the name as spelled, no sound-alikes. 12-17 09:54:
         # "Oh, okay. I was thinking..." matched "okay, Iris" by sound and it answered a question nobody asked
@@ -816,6 +817,15 @@ class Engine:
         finally:
             self.stop_hold()
 
+    def _for_it(self, heard: str, secs: float) -> bool:
+        """A follow-up (no wake word) is for her unless it talks ABOUT her without speaking to her ("what did I call
+        her? I thought I said Iris"), or runs long without her name spoken to her (people talking on the frequency).
+        12-18 07:51 and 07:55: she answered two hams discussing her, one about whether an AI belongs on the repeater."""
+        to_her, about = safety.talks_about(heard, self.names)
+        long = secs > self.cfg.limits.follow_long_s
+        self._for_it_why = "talk about it, not to it" if about else f"{secs:.0f}s of talk, not to it" if long else None
+        return to_her or not (about or long)
+
     def _rate_limited(self, rec: dict, follow: bool = False) -> bool:
         lim, now = self.cfg.limits, time.time()
         recent = [a for a in self.answered if now - a < lim.rate_window_s]
@@ -866,6 +876,7 @@ class Engine:
         q = resample(x, sr, RATE)   # the whole transmission, wake phrase included: the name check needs it
         conv = self.conv
         said = []
+        secs = len(x) / sr
 
         def checking() -> None:
             said.append(1)
@@ -874,6 +885,7 @@ class Engine:
             instructions=prompt.with_context(self.instructions(), conv["history"], follow),
             # inside the overnight guard the question may yet be turned away: no "Checking on that" before it
             followup=follow, on_slow=None if follow or self._guard_pending() else checking,
+            for_it=(lambda s: self._for_it(s, secs)) if follow else None,
             on_heard=None if follow else (lambda: self.chirp(key)),
             # a follow-up gets the chirp and the bleeps once the reply is known to be for it (not SKIP)
             on_answering=(lambda: self.chirp(key)) if follow else None,
@@ -911,9 +923,10 @@ class Engine:
             rec["result"] = "sleep word"
             self.log("sleep word: conversation ended, nothing transmitted")
             return
-        if safety.SKIP.fullmatch(text):
+        why = None if not follow or self._for_it(heard, secs) else self._for_it_why
+        if why or safety.SKIP.fullmatch(text):
             rec["result"] = "not for it"
-            self.log("not meant for it: stays quiet")
+            self.log(f"not meant for it ({why}): stays quiet" if why else "not meant for it: stays quiet")
             conv["until"] = time.time() + float(self.settings["follow_s"])
             return
         if safety.question_refused(heard):

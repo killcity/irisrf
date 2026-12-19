@@ -147,12 +147,19 @@ class RealtimeBackend(Backend):
         tools: list[str] = []          # the function tools it called (usage meter)
         silent = False                 # nothing came back at all
         answering = False              # on_answering called (once)
+        pending = False                # words came before the transcript: the chirp waits for ctx.for_it
 
         def is_answering() -> None:
-            nonlocal answering
-            if not answering and ctx.on_answering:
-                answering = True
-                run_later(ctx.on_answering)
+            nonlocal answering, pending
+            if answering or not ctx.on_answering:
+                return
+            if ctx.for_it is not None and heard is None:
+                pending = True
+                return
+            if ctx.for_it is not None and not ctx.for_it(heard or ""):
+                return
+            answering = True
+            run_later(ctx.on_answering)
         usage: dict = {}               # token counts, summed over the responses (when the provider sends them)
         try:
             if ctx.instructions != self.base_instructions:
@@ -204,6 +211,8 @@ class RealtimeBackend(Backend):
                     heard = e.get("transcript", "") or ""
                     if ctx.on_heard and (ctx.followup or ctx.called(heard)):
                         run_later(ctx.on_heard)   # it heard its name: the chirp
+                    if pending:
+                        is_answering()
                     if not heard.strip():
                         break  # no words in it (a beep, an ID, noise): nothing to answer, and it may never reply
                 elif t in ("response.output_item.added", "response.output_item.done"):

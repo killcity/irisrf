@@ -34,6 +34,8 @@ class PipelineBackend(Backend):
             return Answer(EMPTY, "", "")
         if not ctx.followup and not named:
             return Answer(EMPTY, "", heard)     # a false wake: don't spend a model call on it
+        if ctx.followup and ctx.for_it is not None and not ctx.for_it(heard):
+            return Answer(EMPTY, "", heard)     # talk about it, not to it: no model call either
         timer = None
         if ctx.on_slow is not None and named:
             timer = threading.Timer(max(0.0, ctx.slow_s - (time.time() - t0)), ctx.on_slow)
