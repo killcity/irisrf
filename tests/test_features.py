@@ -562,10 +562,12 @@ def test_announce_at_set_times_once_each(make):  # noqa: F811
     eng.recs[:] = []
     assert not eng.maybe_announce(at(7, 29))                 # before the time
     assert eng.maybe_announce(at(7, 31))                     # at it
+    eng.conv["played"] = 0.0                                 # the play stamps the real clock; this test runs on its own
     assert not eng.maybe_announce(at(8, 30))                 # once per time
     eng.recs.append({"t": at(11, 59), "secs_rx": 600})       # busy from noon until 12:09
     assert not eng.maybe_announce(at(12, 15))
     assert eng.maybe_announce(at(12, 30))                    # late, after the quiet spell
+    eng.conv["played"] = 0.0
     assert not eng.maybe_announce(at(13, 45))
     eng._announce["last"] = at(16, 0)
     assert not eng.maybe_announce(at(19, 45))                # more than 90 min late: skipped

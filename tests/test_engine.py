@@ -165,7 +165,7 @@ def test_rate_gap_is_quiet_and_skips_conversation_replies(make, tmp_path):
     eng = make(rate_gap_s=60.0)
     eng.settings["follow_s"] = 0          # no conversation mode: the second question is a new one
     for i in range(2):
-        key, p = transmission(tmp_path, offset=-4 - i * 0.05)
+        key, p = transmission(tmp_path, offset=-4 - i * 0.5)   # 0.05 apart gave the same key on a slow runner
         eng.handle([p], key)
     assert [r["result"] for r in eng.recs] == ["answered", "rate limit"]
     assert eng.ami.played.count("reply") == 1          # too soon: skipped without "I've answered a lot..."
