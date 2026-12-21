@@ -204,6 +204,16 @@ class Kraken:
                                               for s in self.settings.get("kraken_stations") or []]}
 
 
+class _Live:
+    """The engine's settings, read when needed."""
+
+    def __init__(self, engine: Any):
+        self.engine = engine
+
+    def get(self, k: str, default=None):
+        return (getattr(self.engine, "settings", None) or {}).get(k, default)
+
+
 class KrakenPlugin(Plugin):
     name = "kraken"
     description = ("Direction finding with KrakenSDR receivers: a bearing from each receiver on every key-up jammer "
@@ -211,7 +221,7 @@ class KrakenPlugin(Plugin):
 
     def __init__(self, engine: Any, options: dict[str, Any]):
         super().__init__(engine, options)
-        self.kraken = Kraken(engine.settings, log=engine.log)
+        self.kraken = Kraken(_Live(engine), log=engine.log)   # plugins load before the engine's settings exist
         self.kraken.start()
 
     def tools(self) -> list[Tool]:

@@ -5,6 +5,11 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.49] - 2026-12-20
+
+### Fixed
+- `kraken` plugin: failed to load (it read the settings before they existed).
+
 ## [0.1.48] - 2026-12-20
 
 ### Added

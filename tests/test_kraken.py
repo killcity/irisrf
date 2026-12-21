@@ -55,3 +55,16 @@ def test_unreachable_station_is_reported(tmp_path):
     k = Kraken({"kraken": True, "kraken_stations": [{"name": "A", "url": "http://a"}]}, fetch=boom)
     k.poll_once(now=1.0)
     assert k.state()["stations"][0]["ok"] is False
+
+
+def test_plugin_loads_before_engine_settings():
+    from irisrf.plugins.kraken import KrakenPlugin
+
+    class Eng:
+        log = staticmethod(lambda *a: None)
+    e = Eng()
+    p = KrakenPlugin(e, {})
+    assert p.kraken.on() is False and p.info()["kraken"]["stations"] == []
+    e.settings = {"kraken": True, "kraken_stations": [{"name": "A", "url": "http://a"}]}
+    assert p.kraken.on() is True
+    p.kraken.stop()
