@@ -67,7 +67,9 @@ def test_off_tools_say_so_and_helpers(tmp_path):
     assert "Travel could be very difficult." in t and "More text" not in t
 
 
-def test_update_announced_once(tmp_path):
+def test_update_announced_once(tmp_path, monkeypatch):
+    from irisrf import __version__, extras
+    monkeypatch.setitem(extras.WHATS_NEW, __version__, "Something new.")
     e = FakeEngine(tmp_path, on=("announce_updates",))
     (tmp_path / "version.txt").write_text("0.0.1")
     x = Extras(e)
@@ -76,6 +78,10 @@ def test_update_announced_once(tmp_path):
     x._queue.clear()
     x.announce_update()
     assert not x._queue
+    monkeypatch.delitem(extras.WHATS_NEW, __version__)
+    (tmp_path / "version.txt").write_text("0.0.1")
+    x.announce_update()
+    assert not x._queue                                  # nothing to say on the air: quiet
 
 
 def test_jingle_sound():
