@@ -81,3 +81,17 @@ def test_update_announced_once(tmp_path):
 def test_jingle_sound():
     y = sounds.make("jingle")
     assert 3 < len(y) / SR < 5 and "jingle" in sounds.ids()
+
+
+def test_jam_warning_at_most_every_two_hours(tmp_path):
+    e = FakeEngine(tmp_path)
+    x = Extras(e)
+    x.jam_detected(now=1000.0)
+    assert not x._queue                                   # switched off
+    e.settings["jam_warning"] = True
+    x.jam_detected(now=1000.0)
+    x.jam_detected(now=1500.0)
+    assert [w for w, _ in x._queue] == ["jammer warning"] and "direction finding is being set up" in x._queue[0][1]
+    x._queue.clear()
+    x.jam_detected(now=1000.0 + 7300)
+    assert x._queue

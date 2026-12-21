@@ -5,6 +5,12 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.45] - 2026-12-20
+
+### Added
+- Jammer warning (`jam_warning`): when jammer watch flags the start of an episode, a plain notice on the air (at most
+  every 2 hours) that interference is logged with time and audio and direction finding is being set up.
+
 ## [0.1.44] - 2026-12-20
 
 ### Added

@@ -34,7 +34,14 @@ NEARBY = ("US-ME", "US-NH", "US-MA", "US-VT", "US-RI", "US-CT", "US-NY", "CA-QC"
 OFF = {"note": "That's switched off on this node: say so in a few words."}
 
 # What the assistant says after an update (``announce_updates``): one or two short spoken sentences per version.
+# ``jam_warning``: said when a jamming episode starts (at most every JAM_WARN_GAP_S). Only what's true today.
+JAM_WARNING = ("Notice to all stations: interference on this repeater is now logged automatically, with the exact "
+               "time and audio of every key-up, and direction finding is being set up.")
+JAM_WARN_GAP_S = 2 * 3600
+
 WHATS_NEW = {
+    "0.1.45": "One more thing. Interference on this repeater is now logged automatically, with the exact time and "
+              "audio of every key-up, and direction finding is being set up.",
     "0.1.44": "Here's what's new. I read National Weather Service warnings for us as soon as they're issued. "
               "Ask me how the bands are, and I'll give you the solar flux, K index and which HF bands are open. Ask "
               "when the space station or a ham satellite passes over, and I'll call out high ISS passes ten minutes "
@@ -392,6 +399,16 @@ class Extras:
         parts = [self.band_line(), self.best_iss_today()]
         return " ".join(p for p in parts if p)
 
+    # ---------------------------------------------------------------- jamming
+    def jam_detected(self, now: float | None = None) -> None:
+        """A flagged key-up (jammer watch): the warning, if switched on and not said in the last JAM_WARN_GAP_S."""
+        now = time.time() if now is None else now
+        if not self.on("jam_warning") or now - getattr(self, "_jam_warned", -1e12) < JAM_WARN_GAP_S:
+            return
+        self._jam_warned = now
+        if not any(w == "jammer warning" for w, _ in self._queue):
+            self._queue.append(("jammer warning", JAM_WARNING))
+
     # ---------------------------------------------------------------- after an update
     def announce_update(self) -> None:
         """Once per new version, at the first quiet moment: the version and what's new (``announce_updates``)."""
@@ -441,7 +458,7 @@ class Extras:
         e = self.e
         try:
             from .audio import RATE, read_wav, write_wav
-            jolly = what != "weather alert" and e.holiday()
+            jolly = what not in ("weather alert", "jammer warning") and e.holiday()
             if jolly:
                 text = "Ho ho ho! " + text
             x = e.backend.speak(text)

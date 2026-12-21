@@ -64,7 +64,7 @@ SETTING_LIMITS = {"tx_gain": (1.0, 2.5), "threshold": (0.05, 0.95), "context_s":
 BOOL_SETTINGS = ("enabled", "ack", "thinking", "announce", "announce_weather", "demo_capture", "wake_capture",
                  "chime_questions", "chime_corrections", "chime_mentions", "clock",
                  "wx_alerts", "band_tool", "sat_tool", "sat_headsup", "spots_tool", "net_helper", "briefing",
-                 "jam_watch", "announce_updates", "holiday")
+                 "jam_watch", "announce_updates", "holiday", "jam_warning")
 CHIME_KINDS = ("questions", "corrections", "mentions")
 HHMM = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 CALLSIGN = re.compile(r"[A-Z0-9]{1,3}\d[A-Z0-9]{0,4}[A-Z](/[A-Z0-9]{1,4})?")
@@ -233,7 +233,7 @@ class Engine:
                          "clock_windows": [list(w) for w in cfg.clock.windows],
                          "wx_alerts": False, "band_tool": False, "sat_tool": False, "sat_headsup": False,
                          "spots_tool": False, "net_helper": False, "briefing": False, "jam_watch": False,
-                         "announce_updates": False, "holiday": False}   # set by the overnight guard's tripwire: when it switches itself back on
+                         "announce_updates": False, "holiday": False, "jam_warning": False}   # set by the overnight guard's tripwire: when it switches itself back on
         self._announce = {"last": time.time(), "played": None, "force": False}   # not right after a (re)start
         from .weather import SiteWeather, parse_coords
         xy = parse_coords(st.coords)
@@ -580,6 +580,7 @@ class Engine:
                 j = self.jam.check(key, archive.key_time(key), x, sr, paths)
                 if j is not None:
                     rec["jam"] = j["kind"]
+                    self.extras.jam_detected()
             except Exception as ex:
                 self.log("jammer watch failed:", repr(ex)[:120])
         tw = time.time()
