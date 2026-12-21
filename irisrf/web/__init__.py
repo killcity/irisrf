@@ -451,6 +451,10 @@ def start(api: Api, bind: str, port: int, user: str) -> ThreadingHTTPServer:
                 if role != "admin":
                     return self._send(403, json.dumps({"error": "admins only"}))
                 return self._users_admin(name)
+            if self.path == "/api/jam_mark":
+                if not hasattr(api, "jam_mark"):
+                    return self._send(404, json.dumps({"error": "not available"}))
+                return self._send(200, json.dumps(api.jam_mark(name)))
             if self.path == "/api/clock_now":
                 if role != "admin":
                     return self._send(403, json.dumps({"error": "your login can only switch it on or off"}))
@@ -498,6 +502,9 @@ class EngineApi:
 
     def clock_now(self) -> dict:
         return self.engine.clock_now()
+
+    def jam_mark(self, who: str = "") -> dict:
+        return self.engine.jam_mark(who)
 
     def audio_path(self, name: str) -> str | None:
         name = os.path.basename(name)

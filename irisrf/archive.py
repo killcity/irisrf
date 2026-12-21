@@ -101,3 +101,39 @@ def cleanup(archive_dir: str, max_age_s: float, log=None) -> None:
         except OSError as e:
             if log:
                 log("cannot delete", os.path.basename(p), e)
+
+
+def tx_events(archive_dir: str, key: str, before_s: float = 600, after_s: float = 30) -> list[tuple[str, float]]:
+    """This node's own TXKEY / TXUNKEY events around a recording: [(event, epoch seconds)], oldest first."""
+    t = key_time(key)
+    out: list[tuple[str, float]] = []
+    for day in sorted({key[:8], time.strftime("%Y%m%d", time.gmtime(t - 86400))}):
+        try:
+            with open(os.path.join(archive_dir, day + ".txt"), errors="replace") as f:
+                for line in f:
+                    k, _, ev = line.partition(",")
+                    if ev.startswith(("TXKEY", "TXUNKEY")) and k[:8].isdigit():
+                        u = key_time(k)
+                        if t - before_s <= u <= t + after_s:
+                            out.append((ev.split(",")[0].strip(), u))
+        except (FileNotFoundError, ValueError):
+            continue
+    return sorted(out, key=lambda e: e[1])
+
+
+def last_tx_unkey(archive_dir: str, key: str) -> float:
+    """When this node last stopped transmitting before a recording (the node's TXUNKEY events), or 0."""
+    t = key_time(key)
+    best = 0.0
+    for day in sorted({key[:8], time.strftime("%Y%m%d", time.gmtime(t - 86400))}):
+        try:
+            with open(os.path.join(archive_dir, day + ".txt"), errors="replace") as f:
+                for line in f:
+                    k, _, ev = line.partition(",")
+                    if ev.startswith("TXUNKEY") and k[:8].isdigit():
+                        u = key_time(k)
+                        if best < u <= t + 0.2:
+                            best = u
+        except (FileNotFoundError, ValueError):
+            continue
+    return best

@@ -579,6 +579,7 @@ class Engine:
             return
         if self.settings.get("jam_watch"):
             try:
+                self.jam.note_tx(archive.tx_events(self.cfg.node.archive_dir, key))
                 j = self.jam.check(key, archive.key_time(key), x, sr, paths, df=self.kraken.take if self.kraken else None)
                 if j is not None:
                     rec["jam"] = j["kind"]
@@ -803,6 +804,9 @@ class Engine:
         for a in alerts:
             text += f" A {a} is in effect."
         return text
+
+    def jam_mark(self, who: str = "") -> dict:
+        return self.jam.mark(self.cfg.node.archive_dir, who)
 
     def clock_now(self) -> dict:
         self._clock["force"] = True

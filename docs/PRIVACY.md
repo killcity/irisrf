@@ -20,6 +20,7 @@ Nothing is uploaded anywhere except to the AI provider you chose, and only as de
 | Callsign statistics | `calls.jsonl` | until you delete it | per transmission: time, length, callsigns heard. The transcript is thrown away at once |
 | Net recap (**off** by default) | `recap.jsonl` (0600) | `recap.keep_hours` (24 h by default), pruned hourly | per transmission: time, the callsign that IDed, **the transcript** (for "Hey Iris, recap the net"; a recap sends the last hours of it to the text model) |
 | Jammer watch (**off** by default) | `jam.jsonl`, `jam/` | until you delete them; the newest 60 clips | per flagged key-up: time, length, kind, courtesy tones, seconds of speech, and (with the `kraken` plugin) each receiver's bearing and a crossing point; and its audio (evidence of the interference) |
+| Jammer watch fingerprints and marks | `jam-sigs.jsonl`, `jam/marked-*/` | until you delete them | a loudness outline (no audio) of each flagged key-up, to spot the same sound again; and, when an operator presses "Someone just got cut off", the last 3 minutes of recordings |
 | Weather alerts, version | `alerts-seen.json`, `version.txt` | 7 days / one line | which NWS alerts were already read; the last version that ran |
 | Answer audio | `history/` | the last 40 | the assistant's own answers |
 | Settings, log | `settings.json`, `irisrf.log` | log rotates at 5 MB | settings include the station and licensee callsigns and the optional operator name; the log has questions and answers |

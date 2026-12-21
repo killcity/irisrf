@@ -115,3 +115,52 @@ def test_jam_history_and_csv(tmp_path):
     assert sum(h["hours"]) == 2 and h["total"]["flags"] == 2
     csv = j.csv().splitlines()
     assert csv[0].startswith("time,kind") and len(csv) == 3 and "dead key" in csv[1]
+
+
+def test_repeater_tail_and_own_transmission_not_flagged(tmp_path):
+    j = JamWatch(str(tmp_path))
+    talk = np.concatenate([speech(8), courtesy(), np.zeros(int(0.3 * SR))])
+    assert j.check("t1", 1000.0, talk, SR) is None
+    tail = np.concatenate([100 * np.random.default_rng(3).standard_normal(int(0.5 * SR)), courtesy(),
+                           np.zeros(int(0.6 * SR))])
+    assert j.check("t2", 1000.0 + len(talk) / SR + 0.3, tail, SR) is None      # the repeater's tail
+    j.note_tx([("TXKEY", 2000.0), ("TXUNKEY", 2004.0)])
+    dead = np.concatenate([100 * np.random.default_rng(2).standard_normal(int(2.0 * SR)), courtesy(),
+                           np.zeros(int(0.5 * SR))])
+    assert j.check("t3", 2000.1, dead, SR) is None                              # our own transmission
+    assert j.check("t4", 2100.0, dead, SR)["kind"] == "dead key"
+
+
+def test_cut_off_mid_word_before_a_key_up(tmp_path):
+    j = JamWatch(str(tmp_path))
+    talk = speech(10)                                                           # to the last frame, no tone
+    assert j.check("c1", 1000.0, talk, SR) is None
+    dead = np.concatenate([100 * np.random.default_rng(2).standard_normal(int(2.0 * SR)), courtesy(),
+                           np.zeros(int(0.5 * SR))])
+    r = j.check("c2", 1000.0 + 10 + 2.0, dead, SR)
+    assert r["kind"] == "dead key"
+    recs = j.records()
+    assert [x["kind"] for x in recs] == ["cut off", "dead key"] and recs[0]["followed_by"] == "c2"
+    assert j.summary()["today"]["off"] in (0, 1)                                # (day boundary in the fake times)
+
+
+def test_cut_off_by_dead_carrier_and_repeats(tmp_path):
+    j = JamWatch(str(tmp_path))
+    silenced = np.concatenate([speech(5), np.zeros(int(3.0 * SR)), courtesy(), np.zeros(int(0.3 * SR))])
+    assert "cut off" in j.check("d1", 1000.0, silenced, SR)["kind"]
+    beeps = np.concatenate([np.concatenate([beep(), np.zeros(int(0.5 * SR))]) for _ in range(8)])
+    a = j.check("r1", 2000.0, beeps, SR)
+    b = j.check("r2", 3000.0, beeps, SR)
+    assert a and b and "repeat_of" not in a and b["repeat_of"] == "r1"
+
+
+def test_mark_keeps_recent_recordings(tmp_path):
+    arch = tmp_path / "rx"
+    arch.mkdir()
+    (arch / "a.wav").write_bytes(b"RIFF")
+    j = JamWatch(str(tmp_path / "data"))
+    os_ = __import__("os")
+    os_.makedirs(j.clips, exist_ok=True)
+    r = j.mark(str(arch), "W1ABC")
+    assert r["files"] == 1 and j.records()[-1]["kind"] == "marked by an operator"
+    assert j.history()["total"]["off"] == 1

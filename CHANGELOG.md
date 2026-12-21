@@ -5,6 +5,20 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.50] - 2026-12-20
+
+### Added
+- Jammer watch: talkers cut off. A transmission whose speech is followed by dead carrier to the end, or that ends
+  mid-word with no courtesy tone right before a flagged key-up, is logged as "cut off" (with its audio).
+- Jammer watch: repeats. A flagged key-up that sounds like an earlier one (the same beep train again) is marked as a
+  repeat of the first.
+- "Someone just got cut off" button (Repeater tab): keeps the last 3 minutes of recordings as a marked example.
+- Cut-offs on the Jammer activity card and the Jamming chart, with their own tile.
+
+### Fixed
+- Jammer watch no longer flags the repeater's own tail (a short recording right after a transmission holding only
+  the courtesy tone) or this node's own transmissions (its ID, answers, announcements and their jingle).
+
 ## [0.1.49] - 2026-12-20
 
 ### Fixed
