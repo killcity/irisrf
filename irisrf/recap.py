@@ -26,20 +26,26 @@ MAX_PROMPT = 60000         # characters of transcript sent for one recap (the ne
 
 RECAP_PROMPT = """You are given speech-to-text transcripts of a ham radio repeater, one transmission per line:
 [time] (callsign that IDed, or ?) words. Transcripts have errors: callsigns and words can be misheard.
-Write a short recap of the net or the talk in it:
-CHECK-INS: how many stations checked in or took part{calls_line}. If net control took a roll, use that count.
-TOPICS: the main subjects talked about, a few words each, most talked about first (at most 6).
+First find the NET, if there was one: net control opens it ("this is the ... net", "calling the net", a preamble,
+"any check-ins"), takes check-ins (a roll call), and closes it ("the net is secured / closed", "closing the net").
+If there was more than one, use the latest. Recap ONLY the net, from its opening to its close (or the last line),
+and ignore the ordinary talk before and after it.
+NET: its name and when it ran (start and end time).
+CHECK-INS: how many stations checked in, counted from the roll call / net control's acknowledgements{calls_line}.
+TOPICS: the main subjects talked about in the net, a few words each, most talked about first (at most 6).
 OPINIONS: the views people gave on those subjects: agreements, disagreements, recommendations{who_line}.
+If there was no net, start with "NO NET:" and recap the ordinary talk the same way (stations heard instead of
+check-ins).
 Leave out: repeater IDs and courtesy tones, personal matters (health, family, money, addresses, phone numbers,
 when people are away from home), and anything embarrassing. Don't invent anything that isn't in the transcripts.
-If it's only IDs and noise, say there was no real conversation. Plain text, under 150 words."""
+If it's only IDs and noise, say there was no real conversation. Plain text, under 170 words."""
 
 DESCRIPTION = ("Recap what was talked about on this repeater in the last hours (\"recap the net\", \"what did they "
                "talk about tonight?\", \"how many checked in?\"): how many stations checked in, the topics, and the "
                "opinions people gave.")
 PARAMETERS = {"type": "object", "properties": {
-    "hours": {"type": "number", "description": "how far back, in hours: 'tonight' or 'the net' = 3, 'today' = 12; "
-                                               "3 if they don't say"}}, "required": []}
+    "hours": {"type": "number", "description": "how far back, in hours: 'the net' or 'tonight' = 12 (the latest net "
+                                               "in that time is found), 'the last hour' = 1; 12 if they don't say"}}, "required": []}
 
 
 class Recap:
@@ -105,9 +111,9 @@ class Recap:
                 self.log(f"recap refused for {call}")
                 return {"refused": True, "note": "Say briefly that net recaps aren't available to them."}
         try:
-            hours = float(hours) if hours else 3.0
+            hours = float(hours) if hours else 12.0
         except (TypeError, ValueError):
-            hours = 3.0
+            hours = 12.0
         hours = max(0.25, min(hours, self.keep_s / 3600))
         t0 = now - hours * 3600
         recs = [r for r in self.since(t0) if len(r.get("text", "").split()) >= 3]
@@ -135,8 +141,9 @@ class Recap:
             return out
         self.log(f"recap of {hours:g} h: {len(recs)} transmissions, {len(calls)} stations")
         out["recap"] = text
-        out["how_to_answer"] = ("Say it in three or four short spoken sentences: how many checked in, the main "
-                                "topics, the opinions. Don't read lists or times."
+        out["how_to_answer"] = ("Say it in three or four short spoken sentences: which net and how many checked in, "
+                                "the main topics, the opinions. If the recap starts with NO NET, say there was no net, "
+                                "then what people talked about. Don't read lists or exact times."
                                 + ("" if self.attribute else " Don't name any callsigns or who said what."))
         return out
 

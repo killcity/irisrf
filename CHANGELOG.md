@@ -5,11 +5,18 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.43] - 2026-12-20
+
+### Changed
+- Net recap: finds the net itself (net control's opening, roll call, close) and recaps only that; check-ins come
+  from the roll call; with no net it says so. "The net" looks back 12 hours.
+
 ## [0.1.42] - 2026-12-20
 
 ### Added
-- Net recap (`[recap]`, off by default): "Hey Iris, recap the net" sums up the last hours (3 by default): how many
-  stations checked in, the topics and the opinions given. The transcripts are kept for `keep_hours` (24) in
+- Net recap (`[recap]`, off by default): "Hey Iris, recap the net" finds the latest net in the last hours (12 by default:
+  net control's opening, roll call and close) and sums up only that: how many checked in, the topics and the opinions
+  given; with no net, it says so and sums up the ordinary talk. The transcripts are kept for `keep_hours` (24) in
   `recap.jsonl`; `callers` limits who may ask, and opinions are told without callsigns unless `attribute` is on.
 
 ## [0.1.41] - 2026-12-19
