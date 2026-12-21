@@ -6,7 +6,7 @@ Each received transmission is checked for two signs, from the node's recording:
 * CUT-INS: the repeater's courtesy tone (a steady beep, often doubled) in the MIDDLE of a recording, not only at its
   end: somebody keyed up and dropped while another station was talking, so the repeater beeped over them.
 Flagged transmissions go to jam.jsonl (time, length, kind, courtesy tones, speech seconds) and their audio to jam/
-(the newest ``KEEP_CLIPS``, as evidence). Flags within ``EPISODE_GAP_S`` of each other make one episode. Nothing is
+(the newest ``KEEP_CLIPS``, as evidence); the log is never pruned, so the history goes back to the first day. Flags within ``EPISODE_GAP_S`` of each other make one episode. Nothing is
 said on the air about it; the Repeater tab shows it.
 """
 
@@ -27,7 +27,7 @@ VOICE_RMS = 1500
 TONE_RATIO = 0.45
 TAIL_S = 2.5              # a courtesy tone this close to the end is the normal one
 EPISODE_GAP_S = 600
-KEEP_CLIPS = 60
+KEEP_CLIPS = 500          # audio evidence kept (the log itself is kept for good)
 
 
 def analyse(x: np.ndarray, sr: int) -> dict:
@@ -147,3 +147,38 @@ class JamWatch:
                 "episodes": [{"start": fmt(e["start"]), "end": time.strftime("%H:%M", time.localtime(e["end"])),
                               "minutes": max(1, round((e["end"] - e["start"]) / 60)), "dead": e["dead"],
                               "cut_ins": e["cut_ins"], "clips": e["clips"][-6:]} for e in eps][-15:][::-1]}
+
+
+    def history(self, now: float | None = None) -> dict:
+        """The whole log by day (every day from the first record to today, empty days included) and by hour of day,
+        for the Stats tab's Jamming chart."""
+        now = time.time() if now is None else now
+        recs = self.records(0)
+        if not recs:
+            return {"days": [], "hours": [0] * 24, "first": None, "total": {"dead": 0, "cut_ins": 0, "flags": 0}}
+        day = lambda t: time.strftime("%Y-%m-%d", time.localtime(t))   # noqa: E731
+        by: dict[str, dict] = {}
+        hours = [0] * 24
+        for r in recs:
+            d = by.setdefault(day(r["t"]), {"dead": 0, "cut": 0})
+            d["dead"] += "dead key" in r["kind"]
+            d["cut"] += r.get("cut_ins", 0)
+            hours[time.localtime(r["t"]).tm_hour] += 1
+        days = []
+        t = time.mktime(time.localtime(recs[0]["t"])[:3] + (12, 0, 0, 0, 0, -1))
+        while day(t) <= day(now):
+            k = day(t)
+            days.append({"d": k, **by.get(k, {"dead": 0, "cut": 0})})
+            t += 86400
+        return {"days": days, "hours": hours, "first": day(recs[0]["t"]),
+                "total": {"dead": sum(d["dead"] for d in days), "cut_ins": sum(d["cut"] for d in days),
+                          "flags": len(recs)}}
+
+    def csv(self) -> str:
+        """Every flagged key-up, for a report: local time, kind, seconds, seconds of speech, cut-ins, courtesy tones."""
+        rows = ["time,kind,seconds,speech_seconds,cut_ins,courtesy_tones,tone_hz,clip"]
+        for r in self.records(0):
+            rows.append(",".join([time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(r["t"])), r["kind"],
+                                  str(r.get("secs", "")), str(r.get("voiced_s", "")), str(r.get("cut_ins", "")),
+                                  str(r.get("tones", "")), str(r.get("tone_hz") or ""), r.get("audio", "")]))
+        return "\n".join(rows) + "\n"

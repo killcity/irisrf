@@ -101,3 +101,17 @@ def test_jam_warning_at_most_every_two_hours(tmp_path):
     x._queue.clear()
     x.jam_detected(now=1000.0 + 7300)
     assert x._queue
+
+
+def test_jam_history_and_csv(tmp_path):
+    j = JamWatch(str(tmp_path))
+    quiet = 100 * np.random.default_rng(2).standard_normal(int(2.0 * SR))
+    dead = np.concatenate([quiet, courtesy(), np.zeros(int(0.5 * SR))])
+    now = time.time()
+    j.check("a1", now - 3 * 86400, dead, SR)
+    j.check("a2", now, dead, SR)
+    h = j.history(now)
+    assert len(h["days"]) in (4, 5) and h["days"][0]["dead"] == 1 and h["days"][-1]["dead"] == 1
+    assert sum(h["hours"]) == 2 and h["total"]["flags"] == 2
+    csv = j.csv().splitlines()
+    assert csv[0].startswith("time,kind") and len(csv) == 3 and "dead key" in csv[1]

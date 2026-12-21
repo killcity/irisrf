@@ -51,6 +51,10 @@ section{display:grid;gap:14px}section[hidden]{display:none}
 .calls.use td:first-child{font-family:inherit;font-weight:600}.btns{display:flex;gap:10px;flex-wrap:wrap}.prov{display:grid;gap:4px;margin-bottom:10px;font-size:.9rem}.prov .err{color:var(--bad)}
 textarea,#an_role{width:100%;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--fg);padding:8px;font:inherit}
 .preview{padding:10px 12px;border-radius:10px;background:var(--bg);border:1px solid var(--line);font-size:.92rem}
+.subtabs{display:flex;gap:6px;margin:0 0 12px;flex-wrap:wrap}.subtabs button,.ranges button{font:600 .9rem system-ui;padding:7px 14px;border-radius:16px;border:1px solid var(--line);background:transparent;color:var(--muted);cursor:pointer}
+.subtabs button.on,.ranges button.on{background:#e8e8ea;color:#111;border-color:#e8e8ea}.ranges{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:8px 0}
+.btn2{margin-left:auto;font:600 .9rem system-ui;padding:7px 14px;border-radius:16px;border:1px solid var(--line);color:var(--fg);text-decoration:none}.chart.tall svg{height:240px}
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:10px}.tiles div{display:flex;flex-direction:column}.tiles b{font-size:1.4rem}.tiles span{color:var(--muted);font-size:.85rem}
 .tgl-row{display:flex;align-items:center;gap:12px}.tgl-row .tgl-txt{flex:1}.tgl-hint{display:block;color:var(--muted);font-size:.85rem;font-weight:400}
 .tgl{flex:none;position:relative;width:52px;height:30px;border-radius:15px;border:0;padding:0;cursor:pointer;background:#3a3a3e;transition:background .15s}
 .tgl::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#8e8e93;transition:left .15s,background .15s}
@@ -77,14 +81,19 @@ textarea,#an_role{width:100%;border-radius:8px;border:1px solid var(--line);back
 <div style="grid-column:1/-1" id="jam_wrap"><div class="card"><h2>Jammer activity</h2><div class="sub2">Dead-carrier key-ups (no speech) and cut-ins (the courtesy tone in the middle of someone’s transmission). <span id="jam_off"></span></div><div class="stats"><div class="stat"><b id="j_ep">0</b><span>episodes today</span></div><div class="stat"><b id="j_dead">0</b><span>dead keys today</span></div><div class="stat"><b id="j_cut">0</b><span>cut-ins today</span></div></div><div class="chart" id="c_jam"></div><div id="jam_list"></div></div></div>
 <div style="grid-column:1/-1"><div class="card"><h2>Callsigns heard today</h2><div class="sub2"><span id="c_priv">Private: only on this page, never on the air.</span> From each station's ID; approximate. <span id="c_note"></span></div>
 <table class="calls"><thead><tr><th>Call</th><th>Transmissions</th><th>Minutes</th><th>Last</th></tr></thead><tbody id="calls"></tbody></table></div></div></div></section>
-<section data-tab="stats" hidden><div class="grid"><div class="card"><h2>Questions, last 24 h</h2><div class="sub2"><span class="k a"></span>answered <span class="k o"></span>not sent</div><div class="chart" id="c_q"></div></div>
-<div class="card"><h2>Response time</h2><div class="sub2">Seconds from unkey to answer, last 20: <span class="k w"></span>waiting <span class="k wk"></span>wake check <span class="k g"></span>AI</div><div class="chart" id="c_lat"></div></div>
-<div class="card"><h2>Wake scores, 7 days</h2><div class="sub2">How much each transmission sounded like “<span class="wp"></span>”. <span class="k a"></span>real questions. Dashed: sensitivity setting</div><div class="chart" id="c_scores"></div></div>
-<div class="card"><h2>Topics, 7 days</h2><div id="c_topics" class="hbars"></div></div>
-<div class="card"><h2>Outcomes, 7 days</h2><div id="c_out" class="hbars"></div></div>
-<div class="card" style="grid-column:1/-1"><h2>Usage</h2><div class="sub2">Counted by this station. Tokens only where the backend reports them.</div>
+<section data-tab="stats" hidden><nav class="subtabs" id="st_tabs"><button data-st="answers" class="on">Answers</button><button data-st="topics">Topics</button><button data-st="usage">Usage</button><button data-st="jamming">Jamming</button></nav>
+<div class="grid"><div class="card" data-sp="answers"><h2>Questions, last 24 h</h2><div class="sub2"><span class="k a"></span>answered <span class="k o"></span>not sent</div><div class="chart" id="c_q"></div></div>
+<div class="card" data-sp="answers"><h2>Response time</h2><div class="sub2">Seconds from unkey to answer, last 20: <span class="k w"></span>waiting <span class="k wk"></span>wake check <span class="k g"></span>AI</div><div class="chart" id="c_lat"></div></div>
+<div class="card" data-sp="answers"><h2>Wake scores, 7 days</h2><div class="sub2">How much each transmission sounded like “<span class="wp"></span>”. <span class="k a"></span>real questions. Dashed: sensitivity setting</div><div class="chart" id="c_scores"></div></div>
+<div class="card" data-sp="topics"><h2>Topics, 7 days</h2><div id="c_topics" class="hbars"></div></div>
+<div class="card" data-sp="topics"><h2>Outcomes, 7 days</h2><div id="c_out" class="hbars"></div></div>
+<div class="card" data-sp="usage" style="grid-column:1/-1"><h2>Usage</h2><div class="sub2">Counted by this station. Tokens only where the backend reports them.</div>
 <div class="prov" id="prov"></div><table class="calls use"><thead><tr><th></th><th>Today</th><th>7 days</th><th>This month</th></tr></thead><tbody id="usage"></tbody></table></div>
-<div class="card"><h2>False triggers</h2><div class="sub2">What set off the wake word without anyone calling <span class="nm"></span>: helps improve it</div><div id="falses" class="falses"></div></div></div></section>
+<div class="card" data-sp="answers"><h2>False triggers</h2><div class="sub2">What set off the wake word without anyone calling <span class="nm"></span>: helps improve it</div><div id="falses" class="falses"></div></div>
+<div class="card" data-sp="jamming" hidden style="grid-column:1/-1"><h2>Jamming activity</h2><div class="sub2">Every flagged key-up since jammer watch started, per day. <span class="k a"></span>dead-carrier key-ups <span class="k o"></span>cut-ins. The log is kept for good.</div>
+<div class="ranges" id="jh_rng"><button data-r="7">7 days</button><button data-r="30" class="on">30 days</button><button data-r="90">90 days</button><button data-r="365">1 year</button><button data-r="0">All</button><a class="btn2" href="/api/jam.csv" download>Download CSV</a></div>
+<div class="chart tall" id="c_jamline"></div><div class="tiles"><div><b id="jh_total">0</b><span>flagged, all time</span></div><div><b id="jh_dead">0</b><span>dead keys in range</span></div><div><b id="jh_cut">0</b><span>cut-ins in range</span></div><div><b id="jh_first">–</b><span>logging since</span></div></div></div>
+<div class="card" data-sp="jamming" hidden style="grid-column:1/-1"><h2>By hour of day</h2><div class="sub2">When the flagged key-ups happen (all time, local time)</div><div class="chart" id="c_jamhours"></div></div></div></section>
 <section data-tab="sounds" hidden><div class="card"><h2>Chirp sound</h2><div class="sub2">Played when <span class="nm"></span> hears its name in a question. Tap ▶ to hear one, then Use.</div><div id="sounds" class="sounds"></div></div></section>
 <section data-tab="announce" hidden><div class="grid">
 <div class="card"><h2>Self-introduction</h2><div class="sub2" id="an_status"></div><div class="settings">
@@ -216,6 +225,28 @@ function charts(){jamRender();$("r_tx").textContent=S.repeater.tx;$("r_min").tex
 function jamRender(){const J=S.jam;if(!J)return;$("jam_off").textContent=S.settings.jam_watch?"":"Off: switch it on under Settings, Extras.";$("j_ep").textContent=J.today.episodes;$("j_dead").textContent=J.today.dead;$("j_cut").textContent=J.today.cut_ins;
  svgBars($("c_jam"),J.days.map(d=>d.d),[{v:J.days.map(d=>d.dead),c:css('--accent')},{v:J.days.map(d=>d.cut),c:css('--muted')}]);
  $("jam_list").innerHTML=J.episodes.length?J.episodes.map(e=>`<div class="qa1"><b>${esc(e.start)}–${esc(e.end)}</b> <span class="sub">${e.minutes} min · ${e.dead} dead keys · ${e.cut_ins} cut-ins</span>${e.clips.map(c=>`<div class="sub">${esc(c.time)} ${esc(c.kind)} <audio controls preload="none" src="/audio/${encodeURIComponent(c.audio)}"></audio></div>`).join("")}</div>`).join(""):'<div class="sub">Nothing logged.</div>'}
+function svgLine(el,labels,series){const W=600,H=220,L=30,R=10,T=14,B=24,n=Math.max(labels.length,2);
+ const max=Math.max(1,...series.flatMap(s=>s.v)),y=v=>T+(H-T-B)*(1-v/max),x=i=>L+(W-L-R)*i/(n-1);
+ const step=Math.pow(10,Math.floor(Math.log10(max)))||1,tk=max/step>5?step*2:max/step>2?step:step/2;
+ let g=`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">`;
+ for(let v=0;v<=max+1e-9;v+=Math.max(1,tk))g+=`<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="${css('--line')}"/><text x="${L-4}" y="${y(v)+4}" font-size="10" text-anchor="end" fill="${css('--muted')}">${Math.round(v)}</text>`;
+ const every=Math.max(1,Math.ceil(labels.length/7));labels.forEach((l,i)=>{if(i%every==0||i==labels.length-1)g+=`<text x="${x(i)}" y="${H-6}" font-size="10" text-anchor="middle" fill="${css('--muted')}">${l.slice(5)}</text>`});
+ series.forEach(s=>{const pts=s.v.map((v,i)=>`${x(i)},${y(v)}`).join(" ");
+  g+=`<polygon points="${x(0)},${y(0)} ${pts} ${x(s.v.length-1)},${y(0)}" fill="${s.c}" opacity=".12"/><polyline points="${pts}" fill="none" stroke="${s.c}" stroke-width="2" stroke-linejoin="round"/>`;
+  if(labels.length<=95)s.v.forEach((v,i)=>{if(v>0)g+=`<circle cx="${x(i)}" cy="${y(v)}" r="3" fill="${s.c}"><title>${labels[i]}: ${v} ${s.n}</title></circle>`})});
+ el.innerHTML=g+"</svg>"}
+let JH=null,jhRange=30;
+async function jamHistory(){try{JH=await (await fetch("/api/jam")).json()}catch(e){return}jhDraw()}
+function jhDraw(){if(!JH)return;const d=jhRange?JH.days.slice(-jhRange):JH.days;
+ if(!d.length){$("c_jamline").innerHTML='<div class="sub">Nothing logged yet.</div>'}else svgLine($("c_jamline"),d.map(r=>r.d),[{v:d.map(r=>r.dead),c:css('--accent'),n:"dead keys"},{v:d.map(r=>r.cut),c:css('--warn'),n:"cut-ins"}]);
+ const sd=d.reduce((a,r)=>a+r.dead,0),sc=d.reduce((a,r)=>a+r.cut,0);$("jh_dead").textContent=sd;$("jh_cut").textContent=sc;$("jh_total").textContent=JH.total?JH.total.flags:0;$("jh_first").textContent=JH.first||"–";
+ svgBars($("c_jamhours"),JH.hours.map((_,i)=>String(i)),[{v:JH.hours,c:css('--accent')}])}
+let stSub=new URLSearchParams(location.search).get("st")||localStorage.getItem("st_sub")||"answers";
+function stShow(k){stSub=k;localStorage.setItem("st_sub",k);document.querySelectorAll("#st_tabs button").forEach(b=>b.classList.toggle("on",b.dataset.st===k));
+ document.querySelectorAll("[data-sp]").forEach(c=>c.hidden=c.dataset.sp!==k);if(k==="jamming")jamHistory()}
+document.querySelectorAll("#st_tabs button").forEach(b=>b.onclick=()=>stShow(b.dataset.st));
+document.querySelectorAll("#jh_rng button").forEach(b=>b.onclick=()=>{jhRange=+b.dataset.r;document.querySelectorAll("#jh_rng button").forEach(x=>x.classList.toggle("on",x===b));jhDraw()});
+stShow(stSub);setInterval(()=>{if(stSub==="jamming"&&!document.hidden&&location.hash==="#stats")jamHistory()},60000);
 function makeToggles(){document.querySelectorAll("label > select").forEach(sel=>{const o=[...sel.options].map(x=>x.value);if(o.length!==2||o[0]!=="false"||o[1]!=="true"||sel.dataset.tgl)return;
  sel.dataset.tgl=1;const lab=sel.parentElement,hint=sel.options[1].textContent.replace(/^On\s*\(?/,"").replace(/\)$/,"");
  const txt=document.createElement("span");txt.className="tgl-txt";while(lab.firstChild&&lab.firstChild!==sel)txt.appendChild(lab.firstChild);

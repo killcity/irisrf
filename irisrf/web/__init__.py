@@ -64,6 +64,7 @@ def start(api: Api, bind: str, port: int, user: str) -> ThreadingHTTPServer:
     users = opt("users")
     feedback = opt("feedback")
     memory = opt("memory")
+    jam = opt("jam_watch")
     public_url = (opt("public_url") or "").rstrip("/")
     seen: dict[str, float] = {}   # Access users: log each one at most once an hour
 
@@ -381,6 +382,12 @@ def start(api: Api, bind: str, port: int, user: str) -> ThreadingHTTPServer:
                     return self._send(403, json.dumps({"error": "admins only"}))
                 return self._send(200, json.dumps({"available": users is not None, "admin": user,
                                                    **(users.listing() if users else {"users": [], "invites": []})}))
+            if self.path == "/api/jam":
+                return self._send(200, json.dumps(jam.history() if jam else {"days": [], "hours": [0] * 24,
+                                                                              "first": None, "total": None}))
+            if self.path == "/api/jam.csv":
+                return self._send(200, jam.csv() if jam else "time\n", "text/csv; charset=utf-8",
+                                  {"Content-Disposition": 'attachment; filename="jammer-log.csv"'})
             if self.path == "/api/state":
                 name, role = self._who()
                 return self._send(200, json.dumps({**api.state(), "you": {"name": name, "role": role}}))
@@ -499,6 +506,9 @@ class EngineApi:
         if name.startswith("jam-"):
             return os.path.join(self.engine.cfg.data("jam"), name)
         return os.path.join(self.engine.hist_dir, name)
+
+    def jam_watch(self):
+        return getattr(self.engine, "jam", None)
 
     def password(self) -> str:
         from ..config import secret

@@ -177,6 +177,28 @@ class DemoApi:
     def audio_path(self, name: str) -> str | None:
         return os.path.join(self.src.hist_dir, os.path.basename(name))
 
+    def jam_watch(self):
+        """Made-up jamming history for the Stats tab's Jamming chart."""
+        rng = random.Random(3)
+        now = time.time()
+
+        class Fake:
+            def history(self):
+                days = []
+                for i in range(120, -1, -1):
+                    burst = rng.random() < 0.25
+                    days.append({"d": time.strftime("%Y-%m-%d", time.localtime(now - i * 86400)),
+                                 "dead": rng.randint(2, 14) if burst else rng.randint(0, 1),
+                                 "cut": rng.randint(0, 5) if burst else 0})
+                hours = [rng.randint(0, 3) + (12 if 19 <= h <= 22 else 0) for h in range(24)]
+                return {"days": days, "hours": hours, "first": days[0]["d"],
+                        "total": {"dead": sum(d["dead"] for d in days), "cut_ins": sum(d["cut"] for d in days),
+                                  "flags": sum(d["dead"] for d in days) + sum(1 for d in days if d["cut"])}}
+
+            def csv(self):
+                return "time,kind\n"
+        return Fake()
+
     def password(self) -> None:
         return None
 

@@ -5,6 +5,14 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.47] - 2026-12-20
+
+### Added
+- Stats tab: sub-tabs (Answers, Topics, Usage, Jamming).
+- Jamming: a line chart of dead-carrier key-ups and cut-ins per day (7 days to all time), flagged key-ups by hour
+  of day, and the whole log as a CSV download (`/api/jam.csv`). The jammer log is kept for good; the newest 500
+  clips are kept.
+
 ## [0.1.46] - 2026-12-20
 
 ### Changed

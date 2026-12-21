@@ -18,7 +18,7 @@ SHOTS = [  # name, tab, (width, height), dark
     ("phone-stats-dark", "stats", (500, 1000), True), ("phone-stats-light", "stats", (500, 1000), False),
     ("phone-repeater-dark", "repeater", (500, 1000), True), ("phone-sounds-dark", "sounds", (500, 1000), True),
     ("phone-announce-dark", "announce", (500, 1000), True), ("phone-settings-dark", "settings", (500, 1000), True),
-    ("desktop-live-dark", "live", (1280, 900), True), ("desktop-stats-dark", "stats", (1280, 1500), True),
+    ("desktop-live-dark", "live", (1280, 900), True), ("desktop-jamming-dark", "stats?st=jamming", (1280, 900), True), ("desktop-stats-dark", "stats", (1280, 1500), True),
     ("desktop-settings-dark", "settings", (1280, 1300), True),
     ("desktop-repeater-dark", "repeater", (1280, 900), True), ("desktop-announce-dark", "announce", (1280, 900), True),
 ]
@@ -35,7 +35,7 @@ def main():
                         "--force-device-scale-factor=1", "--virtual-time-budget=4000",
                         f"--blink-settings=preferredColorScheme={0 if dark else 1}",
                         *(["--force-dark-mode"] if dark else []), f"--screenshot={path}",
-                        f"http://127.0.0.1:{PORT}/#{tab}"], check=True, capture_output=True, timeout=60)
+                        f"http://127.0.0.1:{PORT}/" + ("?" + tab.split("?")[1] if "?" in tab else "") + "#" + tab.split("?")[0]], check=True, capture_output=True, timeout=60)
         print("wrote", os.path.relpath(path, ROOT))
         time.sleep(0.2)
 
