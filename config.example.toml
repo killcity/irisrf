@@ -130,6 +130,9 @@ weather = false                        # end with the forecast at the repeater s
 times = []                             # e.g. ["07:30", "12:00", "18:00"]: once a day at each (every_min is then unused)
 text = ""                              # the whole introduction in your words, e.g. "This is the repeater bot. Say {phrase}..."
 
+# [plugins.kraken]                    # direction finding with KrakenSDR receivers (receivers listed on the web page)
+# enabled = true
+
 [plugins.allstar]                      # "what are we connected to?" (read only; docs/PLUGINS.md)
 enabled = false
 # names = { "2560" = "the Maine hub" }

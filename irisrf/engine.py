@@ -64,7 +64,7 @@ SETTING_LIMITS = {"tx_gain": (1.0, 2.5), "threshold": (0.05, 0.95), "context_s":
 BOOL_SETTINGS = ("enabled", "ack", "thinking", "announce", "announce_weather", "demo_capture", "wake_capture",
                  "chime_questions", "chime_corrections", "chime_mentions", "clock",
                  "wx_alerts", "band_tool", "sat_tool", "sat_headsup", "spots_tool", "net_helper", "briefing",
-                 "jam_watch", "announce_updates", "holiday", "jam_warning")
+                 "jam_watch", "announce_updates", "holiday", "jam_warning", "kraken")
 CHIME_KINDS = ("questions", "corrections", "mentions")
 HHMM = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 CALLSIGN = re.compile(r"[A-Z0-9]{1,3}\d[A-Z0-9]{0,4}[A-Z](/[A-Z0-9]{1,4})?")
@@ -203,6 +203,7 @@ class Engine:
         self.backend.extra_tools.extend(self.extras.tools())
         from . import plugins as plugin_mod
         self.plugins = plugin_mod.load(self, cfg.plugins, self.log)
+        self.kraken = next((p.kraken for p in self.plugins if p.name == "kraken"), None)   # direction finding
         for pl in self.plugins:
             names = {t.name for t in pl.tools()}
             self.backend.extra_tools = [t for t in getattr(self.backend, "extra_tools", []) if t.name not in names]
@@ -233,7 +234,8 @@ class Engine:
                          "clock_windows": [list(w) for w in cfg.clock.windows],
                          "wx_alerts": False, "band_tool": False, "sat_tool": False, "sat_headsup": False,
                          "spots_tool": False, "net_helper": False, "briefing": False, "jam_watch": False,
-                         "announce_updates": False, "holiday": False, "jam_warning": False}   # set by the overnight guard's tripwire: when it switches itself back on
+                         "announce_updates": False, "holiday": False, "jam_warning": False,
+                         "kraken": False, "kraken_stations": []}   # set by the overnight guard's tripwire: when it switches itself back on
         self._announce = {"last": time.time(), "played": None, "force": False}   # not right after a (re)start
         from .weather import SiteWeather, parse_coords
         xy = parse_coords(st.coords)
@@ -577,7 +579,7 @@ class Engine:
             return
         if self.settings.get("jam_watch"):
             try:
-                j = self.jam.check(key, archive.key_time(key), x, sr, paths)
+                j = self.jam.check(key, archive.key_time(key), x, sr, paths, df=self.kraken.take if self.kraken else None)
                 if j is not None:
                     rec["jam"] = j["kind"]
                     self.extras.jam_detected()
@@ -1133,6 +1135,9 @@ class Engine:
                 if v not in sounds.ids():
                     raise ValueError("unknown sound")
                 new[k] = v
+            elif k == "kraken_stations":
+                from .plugins.kraken import check_stations
+                new[k] = check_stations(v)
             elif k == "id_style":
                 new[k] = "cw" if v == "cw" else "voice"
             else:

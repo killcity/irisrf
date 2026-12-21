@@ -89,7 +89,29 @@ def web_state(src, now: float | None = None) -> dict:
             "outcomes": outcomes, "false": false, "week_tx": len(week),
             "announce": src.announce_info() if hasattr(src, "announce_info") else None,
             "say_callsigns": bool(getattr(getattr(cfg, "stats", None), "say_callsigns", False)),
-            "jam": src.jam.summary(now) if getattr(src, "jam", None) is not None else None}
+            "jam": src.jam.summary(now) if getattr(src, "jam", None) is not None else None,
+            "plugins": _plugins(src)}
+
+
+def _plugins(src) -> list[dict]:
+    """Every plugin this install has, loaded or not, for the Settings tab's Plugins card."""
+    try:
+        from .plugins import _resolve, available
+        loaded = {p.name: p for p in getattr(src, "plugins", None) or []}
+        out = []
+        for name, spec in sorted(available().items()):
+            p = loaded.get(name)
+            if p:
+                out.append({"name": name, "loaded": True, **p.info()})
+                continue
+            try:
+                desc = _resolve(spec).description
+            except Exception:
+                desc = ""
+            out.append({"name": name, "loaded": False, "description": desc})
+        return out
+    except Exception:
+        return []
 
 
 # ---------------------------------------------------------------- the repeater_stats tool (said on the air)

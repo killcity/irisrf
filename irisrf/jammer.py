@@ -80,13 +80,22 @@ class JamWatch:
         self.log = log or (lambda *a: None)
         self._lock = threading.Lock()
 
-    def check(self, key: str, t: float, x: np.ndarray, sr: int, paths: list[str] | None = None) -> dict | None:
+    def check(self, key: str, t: float, x: np.ndarray, sr: int, paths: list[str] | None = None,
+              df=None) -> dict | None:
+        """``df(t0, t1)``: direction finding over the key-up (kraken.Kraken.take), added to the record if it heard it."""
         a = analyse(x, sr)
         kind, cut = classify(a)
         if kind is None:
             return None
         rec = {"id": key, "t": round(t, 1), "kind": kind, "secs": a["secs"], "voiced_s": a["voiced_s"],
                "cut_ins": cut, "tones": len(a["tones"]), "tone_hz": a["tone_hz"]}
+        if df is not None:
+            try:
+                got = df(t, t + a["secs"])
+                if got:
+                    rec.update(got)
+            except Exception as e:
+                self.log("jammer watch: direction finding failed:", repr(e)[:100])
         try:
             os.makedirs(self.clips, exist_ok=True)
             if paths:
@@ -155,7 +164,8 @@ class JamWatch:
         now = time.time() if now is None else now
         recs = self.records(0)
         if not recs:
-            return {"days": [], "hours": [0] * 24, "first": None, "total": {"dead": 0, "cut_ins": 0, "flags": 0}}
+            return {"days": [], "hours": [0] * 24, "first": None, "df": [],
+                    "total": {"dead": 0, "cut_ins": 0, "flags": 0}}
         day = lambda t: time.strftime("%Y-%m-%d", time.localtime(t))   # noqa: E731
         by: dict[str, dict] = {}
         hours = [0] * 24
@@ -170,15 +180,20 @@ class JamWatch:
             k = day(t)
             days.append({"d": k, **by.get(k, {"dead": 0, "cut": 0})})
             t += 86400
-        return {"days": days, "hours": hours, "first": day(recs[0]["t"]),
+        dfs = [{"time": time.strftime("%Y-%m-%d %H:%M", time.localtime(r["t"])), "kind": r["kind"], "df": r["df"],
+                "fix": r.get("fix")} for r in recs if r.get("df")][-40:]
+        return {"days": days, "hours": hours, "first": day(recs[0]["t"]), "df": dfs,
                 "total": {"dead": sum(d["dead"] for d in days), "cut_ins": sum(d["cut"] for d in days),
                           "flags": len(recs)}}
 
     def csv(self) -> str:
         """Every flagged key-up, for a report: local time, kind, seconds, seconds of speech, cut-ins, courtesy tones."""
-        rows = ["time,kind,seconds,speech_seconds,cut_ins,courtesy_tones,tone_hz,clip"]
+        rows = ["time,kind,seconds,speech_seconds,cut_ins,courtesy_tones,tone_hz,clip,bearings,fix_lat,fix_lon"]
         for r in self.records(0):
             rows.append(",".join([time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(r["t"])), r["kind"],
                                   str(r.get("secs", "")), str(r.get("voiced_s", "")), str(r.get("cut_ins", "")),
-                                  str(r.get("tones", "")), str(r.get("tone_hz") or ""), r.get("audio", "")]))
+                                  str(r.get("tones", "")), str(r.get("tone_hz") or ""), r.get("audio", ""),
+                                  " ".join(f"{d['station'].replace(' ', '_')}:{d['bearing']}"
+                                           for d in r.get("df", [])),
+                                  str(r.get("fix", {}).get("lat", "")), str(r.get("fix", {}).get("lon", ""))]))
         return "\n".join(rows) + "\n"

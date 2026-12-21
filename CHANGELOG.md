@@ -5,6 +5,19 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.48] - 2026-12-20
+
+### Added
+- `kraken` plugin: direction finding with KrakenSDR receivers (krakensdr_doa's `DOA_value.html` output). While on,
+  it polls each receiver about once a second; every key-up jammer watch flags gets each receiver's bearing over
+  that key-up, and two or more receivers give a crossing point. Bearings go into the jammer log and its CSV; a
+  `jammer_bearings` tool answers "which way is the jammer?" from real measurements only.
+- Plugins page: every installed plugin, whether it's running, and its settings (the Kraken receivers and switch).
+- Wide screens: the tabs are a sidebar.
+
+### Fixed
+- Talking clock: choosing Classic on the web page saved Friendly.
+
 ## [0.1.47] - 2026-12-20
 
 ### Added

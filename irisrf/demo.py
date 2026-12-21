@@ -81,7 +81,8 @@ class DemoSource:
                          "station_call": STATION, "owner_call": "K0TEST", "owner_name": "Sam", "xai_team_id": "",
                          "demo_capture": False, "wake_capture": False, "chime_questions": False,
                          "chime_corrections": False, "chime_mentions": False, "chime_gap_min": 60,
-                         "clock": False, "clock_style": "friendly", "clock_windows": [["07:00", "22:00"]]}
+                         "clock": False, "clock_style": "friendly", "clock_windows": [["07:00", "22:00"]],
+                         "kraken": True, "kraken_stations": [{"name": "Hilltop", "url": "http://192.168.1.50:8081", "lat": 43.7, "lon": -70.33}, {"name": "Firehouse", "url": "http://192.168.1.51:8081"}]}
         self._played = now - 5400
         self.hist_dir = tempfile.mkdtemp(prefix="irisrf-demo-")
         for sid in sounds.ids():
@@ -135,6 +136,20 @@ class DemoSource:
         if r["result"] == "no wake word":
             return f"no wake word: best score {r['wake_score']:.2f} ({r['secs_rx']}s)"
         return f"{r['result']}: {r.get('heard', '')!r}"
+
+    @property
+    def plugins(self):
+        """A made-up Kraken plugin, for the Plugins page."""
+        class P:
+            name = "kraken"
+
+            def info(self):
+                return {"name": "kraken", "description": "Direction finding with KrakenSDR receivers (demo).",
+                        "tools": ["jammer_bearings"],
+                        "kraken": {"on": True, "stations": [
+                            {"name": "Hilltop", "ok": True, "bearing": 212, "conf": 14.2, "mhz": 447.75},
+                            {"name": "Firehouse", "ok": False}]}}
+        return [P()]
 
     def voices(self) -> list[dict]:
         return VOICES

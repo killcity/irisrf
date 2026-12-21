@@ -27,6 +27,20 @@ node = "1999"                              # default: [node] number
 names = { "2560" = "the Maine hub" }       # optional: how to say some nodes
 ```
 
+### `kraken`: direction finding (KrakenSDR)
+
+```toml
+[plugins.kraken]
+enabled = true
+```
+
+Then, on the web page's Plugins tab, list the receivers (`name, http://host:8081, latitude, longitude`; the
+position may be left out when the receiver has GPS) and switch direction finding on. Each receiver runs the
+krakensdr_doa software tuned to the repeater's **input** frequency; the plugin reads its `DOA_value.html` output
+about once a second. Every key-up jammer watch flags gets each receiver's bearing over that key-up (readings below
+confidence 2 are ignored), and two or more receivers give an estimated crossing point. Bearings are kept in the
+jammer log and its CSV. The `jammer_bearings` tool reports only those measurements.
+
 ## Writing one
 
 A plugin is a class derived from `irisrf.plugins.Plugin` in its own Python package, registered under the

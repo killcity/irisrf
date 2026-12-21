@@ -40,6 +40,9 @@ JAM_WARNING = ("Notice to all stations: interference on this repeater is now log
 JAM_WARN_GAP_S = 2 * 3600
 
 WHATS_NEW = {
+    "0.1.48": "I now work with KrakenSDR direction-finding receivers. Once they're on the air, every jamming key-up "
+              "gets a bearing from each receiver, logged with its time and audio, and two receivers together show "
+              "where it's coming from.",
     "0.1.45": "One more thing. Interference on this repeater is now logged automatically, with the exact time and "
               "audio of every key-up, and direction finding is being set up.",
     "0.1.44": "Here's what's new. I read National Weather Service warnings for us as soon as they're issued. "

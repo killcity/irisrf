@@ -25,7 +25,7 @@ from typing import Any
 
 from ..functions import Tool
 
-BUILT_IN = {"allstar": "irisrf.plugins.allstar:AllStarPlugin"}
+BUILT_IN = {"allstar": "irisrf.plugins.allstar:AllStarPlugin", "kraken": "irisrf.plugins.kraken:KrakenPlugin"}
 
 
 class Plugin:
