@@ -236,7 +236,8 @@ def test_last_heard_a_callsign(tmp_path):
 def test_engine_offers_the_stats_tool(make):  # noqa: F811
     eng = make()
     names = [t.name for t in eng.backend.extra_tools]
-    assert names == ["repeater_stats", "note_feedback"]
+    assert names == ["repeater_stats", "note_feedback", "band_conditions", "satellite_passes", "pota_spots",
+                     "net_checkins"]
     assert eng.backend.extra_tools[0].run({"period": "today"})["period"] == "today"
 
 

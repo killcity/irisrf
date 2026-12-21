@@ -49,9 +49,10 @@ def test_morse_timing():
 def test_sounds_all_generate():
     for sid in sounds.ids():
         x = sounds.make(sid)
-        assert x.dtype == np.int16 and 0.2 < len(x) / 8000 < 1.2, sid
+        top = 5.0 if sid == "jingle" else 1.2      # the holiday intro is a little tune
+        assert x.dtype == np.int16 and 0.2 < len(x) / 8000 < top, sid
         assert 0.6 < np.abs(x).max() / 32767 <= 0.71, sid
-    assert len(sounds.ids()) == len(set(sounds.ids())) == 12
+    assert len(sounds.ids()) == len(set(sounds.ids())) == 13
 
 
 def test_called_regex():

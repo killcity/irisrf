@@ -62,7 +62,9 @@ SETTING_LIMITS = {"tx_gain": (1.0, 2.5), "threshold": (0.05, 0.95), "context_s":
                   "rate_max": (1, 20), "max_reply_s": (10, 60), "announce_every_min": (15, 720),
                   "announce_quiet_min": (3, 60), "chime_gap_min": (15, 480)}
 BOOL_SETTINGS = ("enabled", "ack", "thinking", "announce", "announce_weather", "demo_capture", "wake_capture",
-                 "chime_questions", "chime_corrections", "chime_mentions", "clock")
+                 "chime_questions", "chime_corrections", "chime_mentions", "clock",
+                 "wx_alerts", "band_tool", "sat_tool", "sat_headsup", "spots_tool", "net_helper", "briefing",
+                 "jam_watch", "announce_updates", "holiday")
 CHIME_KINDS = ("questions", "corrections", "mentions")
 HHMM = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 CALLSIGN = re.compile(r"[A-Z0-9]{1,3}\d[A-Z0-9]{0,4}[A-Z](/[A-Z0-9]{1,4})?")
@@ -192,6 +194,13 @@ class Engine:
                                log=self.log)
             self.backend.extra_tools = [t for t in getattr(self.backend, "extra_tools", []) if t.name != "net_recap"]
             self.backend.extra_tools.append(self.recap.tool())
+        from .extras import Extras
+        from .jammer import JamWatch
+        self.extras = Extras(self)
+        self.jam = JamWatch(cfg.data_dir, log=self.log)
+        names = {t.name for t in self.extras.tools()}
+        self.backend.extra_tools = [t for t in getattr(self.backend, "extra_tools", []) if t.name not in names]
+        self.backend.extra_tools.extend(self.extras.tools())
         from . import plugins as plugin_mod
         self.plugins = plugin_mod.load(self, cfg.plugins, self.log)
         for pl in self.plugins:
@@ -221,7 +230,10 @@ class Engine:
                          "chime_questions": cfg.chime.questions, "chime_corrections": cfg.chime.corrections,
                          "chime_mentions": cfg.chime.mentions, "chime_gap_min": cfg.chime.gap_min,
                          "clock": cfg.clock.enabled, "clock_style": cfg.clock.style,
-                         "clock_windows": [list(w) for w in cfg.clock.windows]}   # set by the overnight guard's tripwire: when it switches itself back on
+                         "clock_windows": [list(w) for w in cfg.clock.windows],
+                         "wx_alerts": False, "band_tool": False, "sat_tool": False, "sat_headsup": False,
+                         "spots_tool": False, "net_helper": False, "briefing": False, "jam_watch": False,
+                         "announce_updates": False, "holiday": False}   # set by the overnight guard's tripwire: when it switches itself back on
         self._announce = {"last": time.time(), "played": None, "force": False}   # not right after a (re)start
         from .weather import SiteWeather, parse_coords
         xy = parse_coords(st.coords)
@@ -563,6 +575,13 @@ class Engine:
             rec.update(result="repeater ID", machine=True)
             self.log(f"repeater ID (Morse, {dur:.1f}s): ignored")
             return
+        if self.settings.get("jam_watch"):
+            try:
+                j = self.jam.check(key, archive.key_time(key), x, sr, paths)
+                if j is not None:
+                    rec["jam"] = j["kind"]
+            except Exception as ex:
+                self.log("jammer watch failed:", repr(ex)[:120])
         tw = time.time()
         t, score = self.wake.find(x, sr) if self.wake is not None else (None, 0.0)
         if t is None and self.stream is not None and dur > 2 * self.wake.window_s:
@@ -1240,9 +1259,12 @@ class Engine:
         phrase = self.cfg.wake.all_phrases()[-1]   # the newest phrase when there are several
         greet, role = str(st.get("announce_greeting") or "").strip(), str(st.get("announce_role") or "").strip()
         own = str(st.get("announce_text") or "").strip()
+        ho = "Ho ho ho! Merry Christmas from the Oh-Nine! " if getattr(self, "holiday", lambda: False)() else ""
         if own:   # the operator's own words, whole ("This is the repeater bot. Say Hey Iris...")
-            return own.replace("{phrase}", phrase).replace("{name}", a.name)
-        text = ((greet + " ") if greet else "") + (
+            text = ho + own.replace("{phrase}", phrase).replace("{name}", a.name)
+            brief = self.extras.briefing_text() if hasattr(self, "extras") else ""
+            return text + (" " + brief if brief else "")
+        text = ho + ((greet + " ") if greet else "") + (
             f"I'm {a.name}" + (f", {role}" if role else "") + f". To ask me something, key up and say {phrase}, then "
             "your question: weather, news, ham radio questions, callsign lookups and more.")
         if float(st["follow_s"]) > 0:   # conversation mode: how it carries on and how to end it
@@ -1252,12 +1274,20 @@ class Engine:
             w = sw.line()
             if w:
                 text += " " + w
+        brief = self.extras.briefing_text() if hasattr(self, "extras") else ""
+        if brief:
+            text += " " + brief
         g = self.cfg.guard
         if g.callsign and g.windows and self.guarded() is not None:   # overnight: the callsign rule
             a0, b0 = g.windows[0]
             text += (f" Overnight, from {spoken_time(a0)} until {spoken_time(b0)}, I answer licensed stations only, "
                      "so please give your callsign with your question.")
         return text
+
+    def holiday(self, now: float | None = None) -> bool:
+        """Holiday mode: switched on, and from December 1 until Christmas Day ends (then it's off by itself)."""
+        lt = time.localtime(time.time() if now is None else now)
+        return bool(self.settings.get("holiday")) and lt.tm_mon == 12 and lt.tm_mday <= 25
 
     def on_air(self, now: float | None = None) -> bool:
         """Inside the on-air hours: on one of the chosen days and inside one of the time windows (a window may run
@@ -1334,8 +1364,8 @@ class Engine:
                     os.remove(old)
             x, _ = read_wav(self._play(f))
             secs = 0.0
-            if self.cfg.announce.chime:
-                snd = f"ack_{self.settings['ack_sound']}.wav"   # the same chime as before an answer
+            if self.cfg.announce.chime or self.holiday():
+                snd = "ack_jingle.wav" if self.holiday() else f"ack_{self.settings['ack_sound']}.wav"
                 c, _ = read_wav(self._play(snd))
                 self._queue(snd, len(c) / RATE)
                 secs = len(c) / RATE
@@ -1384,6 +1414,7 @@ class Engine:
         wake = ", ".join(os.path.basename(m) for m in cfg.wake.all_models()) if self.wake else "none (transcript only)"
         self.log(f"IrisRF listening on node {cfg.node.number}, backend {self.backend.name}, wake model {wake}, "
                  f"threshold {self.settings['threshold']}")
+        self.extras.announce_update()
         while True:
             for key, keys, paths in archive.received(cfg.node.archive_dir, done, cfg.node.merge_gap_s):
                 if any(time.time() - os.path.getmtime(p) < 0.3 for p in paths):
@@ -1407,6 +1438,7 @@ class Engine:
             archive.cleanup(cfg.node.archive_dir, cfg.node.keep_recordings_s, self.log)
             self.maybe_announce()
             self.maybe_clock()
+            self.extras.tick()
             self.backend.keep_ready()
             if once:
                 return

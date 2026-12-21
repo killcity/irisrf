@@ -88,7 +88,8 @@ def web_state(src, now: float | None = None) -> dict:
             "hours": hours, "latency": lat, "scores": hist, "threshold": src.settings["threshold"], "topics": topics,
             "outcomes": outcomes, "false": false, "week_tx": len(week),
             "announce": src.announce_info() if hasattr(src, "announce_info") else None,
-            "say_callsigns": bool(getattr(getattr(cfg, "stats", None), "say_callsigns", False))}
+            "say_callsigns": bool(getattr(getattr(cfg, "stats", None), "say_callsigns", False)),
+            "jam": src.jam.summary(now) if getattr(src, "jam", None) is not None else None}
 
 
 # ---------------------------------------------------------------- the repeater_stats tool (said on the air)

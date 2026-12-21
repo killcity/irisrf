@@ -69,6 +69,7 @@ textarea,#an_role{width:100%;border-radius:8px;border:1px solid var(--line);back
 <section data-tab="repeater" hidden><div class="grid"><div class="card"><h2>Repeater today</h2><div class="stats"><div class="stat"><b id="r_tx">0</b><span>transmissions</span></div>
 <div class="stat"><b id="r_min">0</b><span>minutes of talk</span></div><div class="stat" style="grid-column:span 2"><b id="r_busy" style="font-size:1.1rem">–</b><span>busiest hour</span></div></div></div>
 <div class="card"><h2>Frequency activity, last 24 h</h2><div class="sub2">Transmissions per hour (bars) and minutes keyed (line)</div><div class="chart" id="c_hours"></div></div>
+<div style="grid-column:1/-1" id="jam_wrap"><div class="card"><h2>Jammer activity</h2><div class="sub2">Dead-carrier key-ups (no speech) and cut-ins (the courtesy tone in the middle of someone’s transmission). <span id="jam_off"></span></div><div class="stats"><div class="stat"><b id="j_ep">0</b><span>episodes today</span></div><div class="stat"><b id="j_dead">0</b><span>dead keys today</span></div><div class="stat"><b id="j_cut">0</b><span>cut-ins today</span></div></div><div class="chart" id="c_jam"></div><div id="jam_list"></div></div></div>
 <div style="grid-column:1/-1"><div class="card"><h2>Callsigns heard today</h2><div class="sub2"><span id="c_priv">Private: only on this page, never on the air.</span> From each station's ID; approximate. <span id="c_note"></span></div>
 <table class="calls"><thead><tr><th>Call</th><th>Transmissions</th><th>Minutes</th><th>Last</th></tr></thead><tbody id="calls"></tbody></table></div></div></div></section>
 <section data-tab="stats" hidden><div class="grid"><div class="card"><h2>Questions, last 24 h</h2><div class="sub2"><span class="k a"></span>answered <span class="k o"></span>not sent</div><div class="chart" id="c_q"></div></div>
@@ -101,6 +102,19 @@ textarea,#an_role{width:100%;border-radius:8px;border:1px solid var(--line);back
 <div class="sub2">Full text (the station ID follows):</div><div class="preview" id="an_text"></div></div></div>
 </div></section>
 <section data-tab="settings" hidden><div class="grid">
+<div class="card"><h2>Extras</h2><div class="settings">
+<div class="sub2">Each one on its own. Tools answer only when asked; alerts and heads-ups speak by themselves at a quiet moment.</div>
+<label>Weather alerts<select id="wx_alerts"><option value="false">Off</option><option value="true">On (National Weather Service warnings for the station, read once as soon as issued)</option></select></label>
+<label>Band conditions<select id="band_tool"><option value="false">Off</option><option value="true">On (“how are the bands?”: solar flux, K index, HF day and night)</option></select></label>
+<label>Satellite passes<select id="sat_tool"><option value="false">Off</option><option value="true">On (“when’s the next ISS pass?”)</option></select></label>
+<label>ISS heads-up<select id="sat_headsup"><option value="false">Off</option><option value="true">On (a short call 10 minutes before a high ISS pass, on-air hours)</option></select></label>
+<label>POTA spots<select id="spots_tool"><option value="false">Off</option><option value="true">On (“anyone activating a park?”, nearby states first)</option></select></label>
+<label>Net check-ins<select id="net_helper"><option value="false">Off</option><option value="true">On (“how many check-ins?” for net control, from the callsigns heard)</option></select></label>
+<label>Morning briefing<select id="briefing"><option value="false">Off</option><option value="true">On (the morning introduction adds band conditions and the best ISS pass)</option></select></label>
+<label>Announce updates<select id="announce_updates"><option value="false">Off</option><option value="true">On (after an update: the new version and what’s new, once)</option></select></label>
+<label>Jammer watch<select id="jam_watch"><option value="false">Off</option><option value="true">On (log dead-carrier key-ups and cut-ins: Repeater tab)</option></select></label>
+<label>Holiday mode<select id="holiday"><option value="false">Off</option><option value="true">On (jingle bells and a “Ho ho ho!” before announcements; off by itself after Christmas Day)</option></select></label>
+<div class="saved" id="extras_saved"></div></div></div>
 <div class="card"><h2>Station</h2><div class="settings">
 <div class="row2"><label>Station callsign (the ID after every answer)<input class="txt" id="st_call" maxlength="12" autocapitalize="characters" spellcheck="false"></label>
 <label>Licensee / control operator<input class="txt" id="st_owner" maxlength="12" autocapitalize="characters" spellcheck="false"></label></div>
@@ -162,7 +176,7 @@ function render(){if(!S)return;const on=S.settings.enabled;
  $("lastrx").textContent=S.last_rx?("Last heard "+S.last_rx):"";
  for(const k of ["q","a","f","r"])$("s_"+k).textContent=S.stats[k]||0;
  const vs=$("voice");if(vs.options.length!==S.voices.length){vs.innerHTML=S.voices.map(v=>`<option value="${v.id}">${esc(v.name)} (${v.gender})</option>`).join("")}
- if(Date.now()-editing>4000){for(const k of ["voice","id_style","follow_s","ack","thinking","announce_weather","demo_capture","wake_capture","chime_questions","chime_corrections","chime_mentions","clock","clock_style"])$(k).value=String(S.settings[k]);const cw=(S.settings.clock_windows||[])[0];if(cw){$("clock_from").value=cw[0];$("clock_until").value=cw[1]==="24:00"?"00:00":cw[1]}
+ if(Date.now()-editing>4000){for(const k of ["voice","id_style","follow_s","ack","thinking","announce_weather","demo_capture","wake_capture","chime_questions","chime_corrections","chime_mentions","clock","wx_alerts","band_tool","sat_tool","sat_headsup","spots_tool","net_helper","briefing","announce_updates","jam_watch","holiday","clock_style"])$(k).value=String(S.settings[k]);const cw=(S.settings.clock_windows||[])[0];if(cw){$("clock_from").value=cw[0];$("clock_until").value=cw[1]==="24:00"?"00:00":cw[1]}
   $("announce_sel").value=S.settings.announce?String(S.settings.announce_every_min):"0";
   for(const k of ["tx_gain","threshold","context_s","rate_max","max_reply_s","announce_quiet_min","chime_gap_min"]){if(S.settings[k]==null)continue;$(k).value=S.settings[k];$("v_"+k).textContent=fmt[k](S.settings[k])}}
  anRender();awRender();stRender();usageRender();$("c_priv").textContent=S.say_callsigns?"Shown here; the assistant may also name the most-heard calls on the air (stats.say_callsigns).":"Private: only on this page, never on the air.";
@@ -183,7 +197,7 @@ function svgBars(el,labels,series,opt={}){const W=600,H=150,P=22,n=labels.length
  g+=`<text x="${P}" y="12" font-size="11" fill="${css('--muted')}">max ${Math.round(max*10)/10}</text></svg>`;el.innerHTML=g}
 function hbars(el,obj){const e=Object.entries(obj).sort((a,b)=>b[1]-a[1]),m=Math.max(1,...e.map(x=>x[1]));
  el.innerHTML=e.length?e.map(([k,v])=>`<div class="hb"><span>${esc(k)}</span><div class="bar" style="width:${v/m*100}%"></div><span class="n">${v}</span></div>`).join(""):'<div class="sub">No data yet.</div>'}
-function charts(){$("r_tx").textContent=S.repeater.tx;$("r_min").textContent=S.repeater.talk_min;$("r_busy").textContent=S.repeater.busiest;
+function charts(){jamRender();$("r_tx").textContent=S.repeater.tx;$("r_min").textContent=S.repeater.talk_min;$("r_busy").textContent=S.repeater.busiest;
  const cs=S.callsigns;$("c_note").textContent=cs.checked?`(${cs.with_id} of ${cs.checked} transmissions had an ID)`:"(collecting: starts with the next transmissions)";
  $("calls").innerHTML=cs.calls.length?cs.calls.map(c=>`<tr><td>${esc(c.call)}</td><td>${c.tx}</td><td>${c.min}</td><td>${esc(c.last)}</td></tr>`).join(""):'<tr><td colspan="4" class="sub">None yet.</td></tr>';const hs=S.hours.map(h=>h.h);
  svgBars($("c_hours"),hs,[{v:S.hours.map(h=>h.tx),c:css('--muted')}],{line:{v:S.hours.map(h=>h.min),c:css('--accent')}});
@@ -193,6 +207,9 @@ function charts(){$("r_tx").textContent=S.repeater.tx;$("r_min").textContent=S.r
  svgBars($("c_scores"),lab,[{v:S.scores.map(s=>s.n-s.said),c:css('--muted')},{v:S.scores.map(s=>s.said),c:css('--accent')}],{mark:Math.max(0,mi-1)+1});
  hbars($("c_topics"),S.topics);hbars($("c_out"),S.outcomes);
  $("falses").innerHTML=S.false.length?S.false.map(f=>`<div>${esc(f.time)} · score ${(+f.score).toFixed(2)}<br>${esc(f.heard)||"<i>(no words)</i>"}</div>`).join(""):'<div class="sub">None. Good.</div>'}
+function jamRender(){const J=S.jam;if(!J)return;$("jam_off").textContent=S.settings.jam_watch?"":"Off: switch it on under Settings, Extras.";$("j_ep").textContent=J.today.episodes;$("j_dead").textContent=J.today.dead;$("j_cut").textContent=J.today.cut_ins;
+ svgBars($("c_jam"),J.days.map(d=>d.d),[{v:J.days.map(d=>d.dead),c:css('--accent')},{v:J.days.map(d=>d.cut),c:css('--muted')}]);
+ $("jam_list").innerHTML=J.episodes.length?J.episodes.map(e=>`<div class="qa1"><b>${esc(e.start)}–${esc(e.end)}</b> <span class="sub">${e.minutes} min · ${e.dead} dead keys · ${e.cut_ins} cut-ins</span>${e.clips.map(c=>`<div class="sub">${esc(c.time)} ${esc(c.kind)} <audio controls preload="none" src="/audio/${encodeURIComponent(c.audio)}"></audio></div>`).join("")}</div>`).join(""):'<div class="sub">Nothing logged.</div>'}
 const sndAudio=new Audio();let sndKey="";
 function sounds(){const k=S.sounds.map(s=>s.id).join()+S.settings.ack_sound;if(k===sndKey)return;sndKey=k;
  $("sounds").innerHTML=S.sounds.map(s=>`<div class="snd ${s.id===S.settings.ack_sound?"sel":""}"><button class="play" data-p="${s.id}" aria-label="Play ${esc(s.name)}">▶</button>
@@ -244,7 +261,7 @@ function toast(m,bad){let el=$("toast");if(!el){el=document.createElement("div")
 async function save(d){$("saved").textContent="Saving…";try{const r=await fetch("/api/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(d)});
  const j=await r.json();if(j.error)throw new Error(j.error);S.settings=j.settings||S.settings;$("saved").textContent="Saved: takes effect on the next question";toast("Saved");render();sndKey=""}catch(e){$("saved").textContent="Couldn't save: "+e.message;toast("Couldn't save: "+e.message,true)}}
 $("toggle").onclick=()=>save({enabled:!S.settings.enabled});
-for(const k of ["voice","id_style","follow_s","ack","thinking","announce_weather","demo_capture","wake_capture","chime_questions","chime_corrections","chime_mentions","clock","clock_style"])$(k).onchange=e=>{editing=Date.now();const v=e.target.value;save({[k]:k==="follow_s"?+v:["ack","thinking","announce_weather","demo_capture","wake_capture","chime_questions","chime_corrections","chime_mentions","clock","clock_style"].includes(k)?v==="true":v})};
+for(const k of ["voice","id_style","follow_s","ack","thinking","announce_weather","demo_capture","wake_capture","chime_questions","chime_corrections","chime_mentions","clock","wx_alerts","band_tool","sat_tool","sat_headsup","spots_tool","net_helper","briefing","announce_updates","jam_watch","holiday","clock_style"])$(k).onchange=e=>{editing=Date.now();const v=e.target.value;save({[k]:k==="follow_s"?+v:["ack","thinking","announce_weather","demo_capture","wake_capture","chime_questions","chime_corrections","chime_mentions","clock","wx_alerts","band_tool","sat_tool","sat_headsup","spots_tool","net_helper","briefing","announce_updates","jam_watch","holiday","clock_style"].includes(k)?v==="true":v})};
 for(const k of ["tx_gain","threshold","context_s","rate_max","max_reply_s","announce_quiet_min","chime_gap_min"]){$(k).oninput=e=>{editing=Date.now();$("v_"+k).textContent=fmt[k](e.target.value)};
  $(k).onchange=e=>{editing=Date.now();save({[k]:+e.target.value})}}
 function tab(){const h=(location.hash||"#live").slice(1);const ok=[...document.querySelectorAll("section[data-tab]")].some(s=>s.dataset.tab===h)?h:"live";

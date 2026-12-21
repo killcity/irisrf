@@ -168,7 +168,7 @@ def test_demo_state_and_settings(server):
     url = server(DemoApi(DemoSource()))
     s = json.loads(get(url + "/api/state")[2])
     assert s["callsign"] == "N0CALL" and s["name"] == "Iris" and len(s["hours"]) == 24
-    assert s["stats"]["a"] >= 5 and s["false"] and s["callsigns"]["calls"] and len(s["sounds"]) == 12
+    assert s["stats"]["a"] >= 5 and s["false"] and s["callsigns"]["calls"] and len(s["sounds"]) == 13
     assert all(len(c["call"]) == 6 and c["call"][1] == "0" for c in s["callsigns"]["calls"])   # 1x4: never issued
     r = json.loads(get(url + "/api/settings", data=json.dumps({"ack_sound": "chirp"}).encode())[2])
     assert r["settings"]["ack_sound"] == "chirp"

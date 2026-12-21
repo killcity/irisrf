@@ -26,6 +26,7 @@ SOUNDS: list[tuple[str, str, str]] = [
     ("bell_trio", "Bell trio", "a quick three-note bell arpeggio"),
     ("bell_soft", "Bell soft", "a soft bell chord with a little echo"),
     ("bell_alert", "Bell alert", "up and back down"),
+    ("jingle", "Jingle bells", "sleigh bells and the first notes of Jingle Bells (holiday mode)"),
 ]
 
 
@@ -105,7 +106,39 @@ def _make(sound_id: str) -> np.ndarray:
         return 0.8 * _bells([(659.3, 0.0), (830.6, 0.02), (987.8, 0.04)], 0.85, decay=5.0, octave=0.15, echo=0.3)
     if sound_id == "bell_alert":     # up and back down
         return _bells([(987.8, 0.0), (1318.5, 0.12), (987.8, 0.24)], 0.95, decay=7.5)
+    if sound_id == "jingle":
+        return _jingle()
     raise KeyError(sound_id)
+
+
+def _sleigh(secs: float, rate: float = 9.0, seed: int = 7) -> np.ndarray:
+    """Sleigh bells: quick shakes of small, inharmonic jingles (a few high partials, fast decay, a little noise)."""
+    rng = np.random.default_rng(seed)
+    t = _t(secs)
+    y = np.zeros_like(t)
+    for k in range(int(secs * rate)):
+        d = k / rate + rng.uniform(0, 0.02)
+        u = t - d
+        on = u >= 0
+        for f in (3900, 5230, 6350):
+            ff = f * rng.uniform(0.97, 1.03)
+            y[on] += 0.3 * np.sin(2 * np.pi * min(ff, 3900) * u[on]) * np.exp(-38 * u[on])   # 8 kHz audio: <= 3.9 kHz
+        y[on] += 0.15 * rng.standard_normal(on.sum()) * np.exp(-60 * u[on])
+    return y * _env(len(t), 0.01, 0.08)
+
+
+def _jingle() -> np.ndarray:
+    """Sleigh bells, then the opening of Jingle Bells (James Lord Pierpont, 1857: public domain) on bells:
+    E E E-, E E E-, E G C D E-."""
+    E, G, C, D = 659.3, 784.0, 523.3, 587.3
+    q = 0.2
+    seq = [(E, 0), (E, 1), (E, 2), (E, 4), (E, 5), (E, 6), (E, 8), (G, 9), (C, 10), (D, 10.75), (E, 11.5)]
+    tune = _bells([(f, b * q) for f, b in seq], 13.5 * q, decay=5.0, octave=0.3)
+    bells = _sleigh(len(tune) / SR + 0.6)
+    y = np.zeros(len(bells))
+    y[:len(tune)] += tune
+    y += 0.35 * bells
+    return np.concatenate([_sleigh(0.6) * 0.6, y])
 
 
 def _cyberpunk() -> np.ndarray:

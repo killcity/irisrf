@@ -22,6 +22,7 @@ or training. Full analysis: [docs/LICENSE-AUDIT.md](docs/LICENSE-AUDIT.md).
 | idna | BSD-3-Clause | https://github.com/kjd/idna |
 | urllib3 | MIT | https://github.com/urllib3/urllib3 |
 | certifi | MPL-2.0 | https://github.com/certifi/python-certifi |
+| sgp4 | MIT | https://github.com/brandon-rhodes/python-sgp4 |
 
 MPL-2.0 source code for tqdm and certifi is available from the projects above; IrisRF does not modify it.
 

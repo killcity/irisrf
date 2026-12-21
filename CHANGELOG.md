@@ -5,6 +5,19 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.44] - 2026-12-20
+
+### Added
+- Extras, each switched on or off on the web page (Settings, Extras): National Weather Service warnings read on the
+  air as soon as they're issued; band conditions (N0NBH / hamqsl.com); satellite passes and an ISS heads-up before
+  high passes (CelesTrak elements, SGP4: the new `sats` extra); Parks on the Air spots; net check-ins for net control;
+  a morning briefing (band conditions and the day's best ISS pass in the morning introduction).
+- Jammer watch: dead-carrier key-ups and cut-ins (the courtesy tone in the middle of someone's transmission) logged
+  with their audio, on the Repeater tab's new Jammer activity card.
+- Update announcement: after an update, the new version and what's new, once (`announce_updates`).
+- Holiday mode: jingle bells (synthesized; the tune is public domain) and a "Ho ho ho!" before announcements, off by
+  itself after Christmas Day. Weather alerts stay plain.
+
 ## [0.1.43] - 2026-12-20
 
 ### Changed

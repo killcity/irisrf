@@ -496,6 +496,8 @@ class EngineApi:
         name = os.path.basename(name)
         if name.startswith("ack_"):
             return os.path.join(self.engine.cfg.node.play_dir, name)
+        if name.startswith("jam-"):
+            return os.path.join(self.engine.cfg.data("jam"), name)
         return os.path.join(self.engine.hist_dir, name)
 
     def password(self) -> str:

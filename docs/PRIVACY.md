@@ -19,6 +19,8 @@ Nothing is uploaded anywhere except to the AI provider you chose, and only as de
 | Requests | `feedback.jsonl` | until an admin deletes them (Requests tab) | what someone asked the assistant to note (a problem or a wish), in their words, their callsign if they gave it, and the time. At most 20 a day. `[feedback] enabled = false` turns it off |
 | Callsign statistics | `calls.jsonl` | until you delete it | per transmission: time, length, callsigns heard. The transcript is thrown away at once |
 | Net recap (**off** by default) | `recap.jsonl` (0600) | `recap.keep_hours` (24 h by default), pruned hourly | per transmission: time, the callsign that IDed, **the transcript** (for "Hey Iris, recap the net"; a recap sends the last hours of it to the text model) |
+| Jammer watch (**off** by default) | `jam.jsonl`, `jam/` | until you delete them; the newest 60 clips | per flagged key-up: time, length, kind, courtesy tones, seconds of speech; and its audio (evidence of the interference) |
+| Weather alerts, version | `alerts-seen.json`, `version.txt` | 7 days / one line | which NWS alerts were already read; the last version that ran |
 | Answer audio | `history/` | the last 40 | the assistant's own answers |
 | Settings, log | `settings.json`, `irisrf.log` | log rotates at 5 MB | settings include the station and licensee callsigns and the optional operator name; the log has questions and answers |
 | Provider admin keys (optional) | `secrets/provider-keys.json` (file mode 0600, folder 0700) | until removed on the web page | the xAI management / OpenAI admin / Anthropic admin keys you entered for the usage meter |
