@@ -1260,7 +1260,7 @@ class Engine:
         phrase = self.cfg.wake.all_phrases()[-1]   # the newest phrase when there are several
         greet, role = str(st.get("announce_greeting") or "").strip(), str(st.get("announce_role") or "").strip()
         own = str(st.get("announce_text") or "").strip()
-        ho = "Ho ho ho! Merry Christmas from the Oh-Nine! " if getattr(self, "holiday", lambda: False)() else ""
+        ho = "Ho ho ho! Merry Christmas! " if getattr(self, "holiday", lambda: False)() else ""
         if own:   # the operator's own words, whole ("This is the repeater bot. Say Hey Iris...")
             text = ho + own.replace("{phrase}", phrase).replace("{name}", a.name)
             brief = self.extras.briefing_text() if hasattr(self, "extras") else ""
