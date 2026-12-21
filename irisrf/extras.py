@@ -423,8 +423,8 @@ class Extras:
             return
         with open(p, "w") as f:
             f.write(__version__)
-        if not last or not self.on("announce_updates"):
-            return
+        if not last or not self.on("announce_updates") or not WHATS_NEW.get(__version__):
+            return                       # nothing to tell the air (a fix, or a change on the web page only)
         name = self.e.cfg.assistant.name
         text = f"{name} here: I've just been updated to version {spoken_version(__version__)}."
         if WHATS_NEW.get(__version__):

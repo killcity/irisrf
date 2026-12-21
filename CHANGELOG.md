@@ -5,6 +5,12 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.46] - 2026-12-20
+
+### Changed
+- Web page: every On/Off setting is a switch instead of a drop-down.
+- Update announcements only play for releases with something to say on the air.
+
 ## [0.1.45] - 2026-12-20
 
 ### Added
