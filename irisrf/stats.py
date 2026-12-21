@@ -138,7 +138,7 @@ def last_heard(src, call: str, now: float | None = None) -> dict:
 
 def repeater_stats(src, period: str = "week", say_callsigns: bool = False, now: float | None = None) -> dict:
     """What the node has heard, boiled down for a spoken answer. Questions asked of the assistant are the only words
-    used (everything else heard is never kept); callsigns only with ``say_callsigns``."""
+    used here (the net recap is its own tool, recap.py); callsigns only with ``say_callsigns``."""
     now = time.time() if now is None else now
     if period == "today":
         since = time.mktime(time.localtime(now)[:3] + (0, 0, 0, 0, 0, -1))

@@ -5,6 +5,13 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.42] - 2026-12-20
+
+### Added
+- Net recap (`[recap]`, off by default): "Hey Iris, recap the net" sums up the last hours (3 by default): how many
+  stations checked in, the topics and the opinions given. The transcripts are kept for `keep_hours` (24) in
+  `recap.jsonl`; `callers` limits who may ask, and opinions are told without callsigns unless `attribute` is on.
+
 ## [0.1.41] - 2026-12-19
 
 ### Fixed

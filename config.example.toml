@@ -140,6 +140,13 @@ learn = false                          # also keep a short personality sketch of
 model = "grok-4.7"                     # the text model for the sketches (OpenAI-compatible; default: xAI with the backend key)
 # names = { W1ABC = "Dana" }          # first names, so it can greet people by name
 
+[recap]                                # "Hey Iris, recap the net": check-ins, topics, opinions of the last hours
+enabled = false                        # keeps every transmission's transcript for keep_hours in recap.jsonl
+keep_hours = 24
+callers = []                           # who may ask, e.g. ["W1ABC"]; empty: anyone
+attribute = false                      # name who said what in the recap
+model = "grok-4.7"                     # the text model (OpenAI-compatible; default: xAI with the backend key)
+
 [feedback]                             # "Hey Iris, make a note: ..." requests, listed on the Requests tab
 enabled = true
 max_per_day = 20

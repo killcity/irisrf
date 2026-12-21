@@ -270,6 +270,20 @@ class Memory:
 
 
 @dataclass
+class Recap:
+    """Net recaps on the air ("Hey Iris, recap the net"): check-ins, topics, opinions (recap.py). Keeps every
+    transmission's transcript for ``keep_hours`` in recap.jsonl."""
+    enabled: bool = False
+    keep_hours: float = 24
+    callers: list[str] = field(default_factory=list)   # who may ask, e.g. ["W1ABC"]; empty: anyone
+    attribute: bool = False            # name who said what (callsigns) in the recap
+    model: str = "grok-4.7"
+    api_base: str = "https://api.x.ai/v1"
+    key_env: str = "XAI_API_KEY"
+    key_file: str = ""                 # empty: the [backend.xai] key
+
+
+@dataclass
 class Config:
     station: Station = field(default_factory=Station)
     node: Node = field(default_factory=Node)
@@ -290,6 +304,7 @@ class Config:
     stats: Stats = field(default_factory=Stats)
     feedback: Feedback = field(default_factory=Feedback)
     memory: Memory = field(default_factory=Memory)
+    recap: Recap = field(default_factory=Recap)
     plugins: dict[str, dict] = field(default_factory=dict)     # [plugins.<name>] sections (irisrf/plugins)
     data_dir: str = "/data"
     debug: bool = False
@@ -325,7 +340,7 @@ def load(path: str | os.PathLike | None) -> Config:
     classes = {"station": Station, "node": Node, "ami": Ami, "web": Web, "wake": Wake, "assistant": Assistant,
                "limits": Limits, "ack": Ack, "tracker": Tracker, "announce": Announce, "on_air": OnAir, "guard": Guard, "chime": Chime, "clock": Clock,
                "usage": Usage, "capture": Capture, "stats": Stats,
-               "feedback": Feedback, "memory": Memory}
+               "feedback": Feedback, "memory": Memory, "recap": Recap}
     for k, v in raw.items():
         if k in classes:
             setattr(cfg, k, _fill(classes[k], v, k))

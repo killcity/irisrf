@@ -1,7 +1,7 @@
 """Callsigns heard on the frequency (private web page only) and the transcript rescue.
 
 Every received transmission (after the wake check) is transcribed in the background. The text is used for these
-things and then thrown away (with ``[memory] learn`` on, memory.py also gets it: clearly IDed talk goes to a text
+things and then thrown away (with ``[recap] enabled`` it is also kept for ``keep_hours`` in recap.jsonl; with ``[memory] learn`` on, memory.py also gets it: clearly IDed talk goes to a text
 model for a short personality sketch of that operator, and the words are dropped once the sketch is updated):
 * callsigns: which ones were heard and which one IDed (the speaker: "this is ...", "de ...", or the last call in the
   transmission). Kept per transmission in calls.jsonl: time, length, callsigns. Never given to the AI, never said

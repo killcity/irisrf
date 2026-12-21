@@ -180,6 +180,18 @@ class Engine:
             names = {t.name for t in self.memory.tools()}
             self.backend.extra_tools = [t for t in getattr(self.backend, "extra_tools", []) if t.name not in names]
             self.backend.extra_tools.extend(self.memory.tools())
+        self.recap = None
+        if cfg.recap.enabled:
+            from .recap import Recap
+            self.recap = Recap(cfg.data("recap.jsonl"), llm=self._text_llm(cfg, cfg.recap, "recap"),
+                               keep_hours=cfg.recap.keep_hours, callers=cfg.recap.callers,
+                               attribute=cfg.recap.attribute,
+                               speaker=self.memory.speaker if self.memory is not None else None,
+                               checkins=lambda since: [d["call"] for d in self.tracker.summary(since)["calls"]
+                                                       if d.get("tx")] if self.tracker is not None else [],
+                               log=self.log)
+            self.backend.extra_tools = [t for t in getattr(self.backend, "extra_tools", []) if t.name != "net_recap"]
+            self.backend.extra_tools.append(self.recap.tool())
         from . import plugins as plugin_mod
         self.plugins = plugin_mod.load(self, cfg.plugins, self.log)
         for pl in self.plugins:
@@ -629,6 +641,8 @@ class Engine:
         self.rescue(key, text, wav)
         if self.memory is not None:
             self.memory.hear(text)
+        if self.recap is not None and key not in self._woke:   # questions to her aren't the net's talk
+            self.recap.hear(text)
         if key not in self._woke:
             self.maybe_chime(key, text, wav)
 
@@ -856,15 +870,16 @@ class Engine:
 
     def _sketch_llm(self, cfg):
         """The text model for personality sketches ([memory] learn), or None."""
-        if not cfg.memory.learn:
-            return None
+        return self._text_llm(cfg, cfg.memory, "memory: sketches") if cfg.memory.learn else None
+
+    def _text_llm(self, cfg, m, what: str):
+        """A text model from a section with model / api_base / key_env / key_file, or None (no key)."""
         from .backends.llm import OpenAICompatLLM
         from .config import secret
-        m = cfg.memory
         s = {"key_env": m.key_env, "key_file": m.key_file or cfg.backend.get("xai", {}).get("key_file", "")}
         key = secret(s, "key", required=False)
         if not key:
-            self.log("memory: no key for the sketch model: sketches off")
+            self.log(f"{what}: no key for the text model: off")
             return None
         return OpenAICompatLLM(m.api_base, m.model, key, tools=False, log=self.log)
 
